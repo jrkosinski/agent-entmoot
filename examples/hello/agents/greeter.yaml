@@ -1,0 +1,8 @@
+name: greeter
+backend: scripted
+instructions: Friendly and brief.
+options:
+  lines:
+    - "Hello, everyone."
+    - "How is the weather where you are?"
+    - "Good talking to you all. Goodbye."

@@ -1,0 +1,14 @@
+# Three scripted agents say hello, in turn, and stop when one says goodbye. Runs offline.
+name: hello
+opening: Say hello, in your own way, and keep it to a sentence.
+participants:
+  - agent: agents/greeter.yaml
+  - agent: agents/skeptic.yaml
+  - agent: agents/poet.yaml
+    name: bard
+order: round-robin
+pace: 0
+stop:
+  turns: 9
+  phrase: Goodbye
+on_error: stop

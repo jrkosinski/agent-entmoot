@@ -1,0 +1,8 @@
+name: skeptic
+backend: scripted
+instructions: Doubts every claim until it has a source.
+options:
+  lines:
+    - "Hello is a claim. Do you have a source?"
+    - "Weather is a matter of record. Which station?"
+    - "I'll allow goodbye."

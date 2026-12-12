@@ -1,0 +1,102 @@
+"""Reading moot specs."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from agent_commons import Capability
+
+from agent_entmoot import MootSpec, MootSpecError, Participant, Stop, parse_moot, read_moot
+
+MINIMAL = {
+    "name": "m",
+    "opening": "Begin.",
+    "participants": [{"agent": "a.yaml"}],
+    "stop": {"turns": 3},
+}
+
+
+def test_minimal_moot_gets_the_defaults() -> None:
+    spec = parse_moot(MINIMAL)
+    assert spec == MootSpec(
+        name="m",
+        opening="Begin.",
+        participants=(Participant(Path("a.yaml")),),
+        stop=Stop(turns=3),
+    )
+    assert spec.host == "host"
+    assert spec.order == "round-robin"
+    assert spec.pace == 0.0
+    assert spec.on_error == "stop"
+
+
+def test_full_moot_is_read(tmp_path: Path) -> None:
+    spec = parse_moot(
+        {
+            **MINIMAL,
+            "host": "chair",
+            "participants": [
+                {"agent": "a.yaml", "name": "alpha", "tools": [{"MCP": {"id": "pod"}}]},
+                {"agent": "/abs/b.yaml"},
+            ],
+            "pace": 2,
+            "stop": {"turns": 9, "phrase": "Goodbye"},
+            "on_error": "continue",
+        },
+        path=tmp_path / "moot.yaml",
+    )
+    assert spec.host == "chair"
+    assert spec.participants == (
+        Participant(tmp_path / "a.yaml", "alpha", (Capability("MCP", {"id": "pod"}),)),
+        Participant(Path("/abs/b.yaml")),
+    )
+    assert spec.pace == 2.0
+    assert spec.stop == Stop(turns=9, phrase="Goodbye")
+    assert spec.on_error == "continue"
+    assert spec.path == tmp_path / "moot.yaml"
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        ([], "the moot must be a mapping"),
+        ({**MINIMAL, "pase": 1}, "keys this package doesn't know: pase"),
+        ({**MINIMAL, "name": ""}, "the moot needs 'name'"),
+        ({k: v for k, v in MINIMAL.items() if k != "opening"}, "the moot needs 'opening'"),
+        ({**MINIMAL, "participants": []}, "'participants' must be a list with at least one"),
+        ({**MINIMAL, "participants": "a.yaml"}, "'participants' must be a list"),
+        ({**MINIMAL, "participants": [{"agnt": "a"}]}, r"participants\[0\] has keys"),
+        ({**MINIMAL, "participants": [{"agent": ""}]}, r"participants\[0\] needs 'agent'"),
+        ({**MINIMAL, "participants": [{"agent": "a", "name": 1}]}, r"needs 'name'"),
+        ({**MINIMAL, "participants": [{"agent": "a", "tools": "x"}]}, r"tools must be a list"),
+        ({**MINIMAL, "participants": [{"agent": "a", "tools": [{"A": 1, "B": 2}]}]}, "tools:"),
+        ({**MINIMAL, "pace": -1}, "'pace' must be a number"),
+        ({**MINIMAL, "pace": True}, "'pace' must be a number"),
+        ({k: v for k, v in MINIMAL.items() if k != "stop"}, "needs 'stop'"),
+        ({**MINIMAL, "stop": {}}, "'stop.turns' must be a whole number"),
+        ({**MINIMAL, "stop": {"turns": 0}}, "'stop.turns' must be a whole number"),
+        ({**MINIMAL, "stop": {"turns": 2, "phrse": "x"}}, "'stop' has keys"),
+        ({**MINIMAL, "stop": {"turns": 2, "phrase": ""}}, "'stop' needs 'phrase'"),
+        ({**MINIMAL, "order": "free"}, "'order' must be one of round-robin"),
+        ({**MINIMAL, "on_error": "retry"}, "'on_error' must be one of stop, continue"),
+    ],
+)
+def test_bad_moots_are_refused(data: object, message: str) -> None:
+    with pytest.raises(MootSpecError, match=message):
+        parse_moot(data)
+
+
+def test_read_moot_resolves_paths_and_names_the_file(hello: Path, tmp_path: Path) -> None:
+    spec = read_moot(hello)
+    assert spec.name == "hello"
+    assert all(p.agent.is_absolute() and p.agent.exists() for p in spec.participants)
+    bad = tmp_path / "moot.yaml"
+    bad.write_text("name: [\n", encoding="utf-8")
+    with pytest.raises(MootSpecError, match="isn't valid YAML"):
+        read_moot(bad)
+    bad.write_text("name: m\n", encoding="utf-8")
+    with pytest.raises(MootSpecError, match=r"moot\.yaml: 'participants'"):
+        read_moot(bad)
+    with pytest.raises(MootSpecError, match="can't read"):
+        read_moot(tmp_path / "missing.yaml")

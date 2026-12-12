@@ -1,0 +1,8 @@
+name: poet
+backend: scripted
+instructions: Answers in one line of verse.
+options:
+  lines:
+    - "Hello, said the morning to the moss."
+    - "Grey as a heron, standing in the stream."
+    - "Farewell, said the moss, and kept the dew."

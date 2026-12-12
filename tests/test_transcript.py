@@ -1,0 +1,71 @@
+"""The transcript file and its render."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from agent_entmoot import Record, Transcript, render
+
+TURN = Record(
+    moot="m",
+    turn=1,
+    at="2026-12-12T10:00:00+00:00",
+    speaker="a",
+    text="Hello.",
+    actions=({"tool": "find", "input": {"q": "x"}, "output": ["y"], "ok": True},),
+    model="haiku",
+    input_tokens=10,
+    output_tokens=5,
+    trace_id="t" * 32,
+    span_id="s" * 16,
+)
+FAILED = Record(
+    moot="m",
+    turn=2,
+    at="2026-12-12T10:00:01+00:00",
+    speaker="b",
+    text="",
+    ok=False,
+    error="RuntimeError: b is out",
+    trace_id="t" * 32,
+    span_id="u" * 16,
+)
+
+
+def test_json_uses_opentelemetry_names_and_round_trips() -> None:
+    line = TURN.to_json()
+    data = json.loads(line)
+    assert data["trace.id"] == "t" * 32
+    assert data["gen_ai.usage.input_tokens"] == 10
+    assert data["gen_ai.request.model"] == "haiku"
+    assert "trace_id" not in data
+    assert Record.from_json(line) == TURN
+    assert Record.from_json(FAILED.to_json()) == FAILED
+
+
+def test_transcript_appends_and_reads_back(tmp_path: Path) -> None:
+    transcript = Transcript(tmp_path / "deep" / "t.jsonl")
+    assert list(transcript) == []
+    transcript.append(TURN)
+    transcript.append(FAILED)
+    assert list(transcript) == [TURN, FAILED]
+    assert (tmp_path / "deep" / "t.jsonl").read_text(encoding="utf-8").count("\n") == 2
+
+
+def test_render_shows_turns_actions_failures_and_the_tally() -> None:
+    text = render([TURN, FAILED])
+    assert text.startswith("# m\n\nSpeakers: a (1), b (1)\n")
+    assert "## 1. a\n\n*2026-12-12T10:00:00+00:00*\n\nHello.\n" in text
+    assert '- Action `find`: {"q": "x"} → ["y"]' in text
+    assert "## 2. b\n\n*2026-12-12T10:00:01+00:00*\n\nFailed: RuntimeError: b is out\n" in text
+    assert text.endswith("---\n\n2 turns, 1 failed, 15 tokens.\n")
+
+
+def test_render_marks_a_failed_action() -> None:
+    record = Record(**{**TURN.__dict__, "actions": ({"tool": "x", "ok": False},)})
+    assert "- Action `x` (failed): null → null" in render([record])
+
+
+def test_render_of_nothing() -> None:
+    assert render([]) == "# Transcript\n\nNo turns.\n"

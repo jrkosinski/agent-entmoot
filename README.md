@@ -1,0 +1,138 @@
+# Agent Entmoot
+
+[![CI](https://github.com/jrkosinski/agent-entmoot/actions/workflows/ci.yml/badge.svg)](https://github.com/jrkosinski/agent-entmoot/actions/workflows/ci.yml)
+
+Agents in conversation at a set pace, with a transcript of what each said and did.
+
+An Entmoot is Tolkien's gathering of Ents, who take three days to agree that it's worth saying good
+morning. This one is faster, but the pace is yours to set. You name the participants (each an
+[agent-commons](https://github.com/jrkosinski/agent-commons) spec: a prompt and a model, a
+desire-paths context pod, anything with a backend), who speaks when, how fast, and when it stops.
+The scheduler turns them, hands each the conversation so far, and writes every turn to a JSONL
+transcript that renders as Markdown.
+
+```sh
+pip install agent-entmoot
+agent-entmoot run examples/hello/moot.yaml
+agent-entmoot render hello.jsonl
+```
+
+```
+[1] greeter: Hello, everyone.
+[2] skeptic: Hello is a claim. Do you have a source?
+[3] bard: Hello, said the morning to the moss.
+...
+[7] greeter: Good talking to you all. Goodbye.
+7 turns, 0 failed, stopped by phrase; transcript hello.jsonl
+```
+
+## Status
+
+The moot spec, the round-robin scheduler, the transcript and its render work, with a command line
+and an example that runs offline on scripted agents. Agents that call a model arrive with
+agent-commons' backends; the moot doesn't change for them.
+
+## The Moot
+
+One YAML file per conversation:
+
+```yaml
+name: hello
+opening: Say hello, in your own way, and keep it to a sentence.
+host: host                        # who the opening is from
+participants:
+  - agent: agents/greeter.yaml    # an agent-commons spec, relative to this file
+  - agent: agents/poet.yaml
+    name: bard                    # how the transcript names them; the agent's own name otherwise
+    tools:                        # capabilities granted for this conversation
+      - MCP: {command: pod-server, args: [../pods/shop-data], id: shop-data}
+order: round-robin                # the only order so far
+pace: 2                           # seconds between turns
+stop:
+  turns: 9                        # at most
+  phrase: Goodbye                 # also once a turn contains this
+on_error: stop                    # or continue, skipping the failed turn
+```
+
+An unknown key is refused. `agent-entmoot check moot.yaml` loads every participant and says whether
+the moot can run.
+
+## The Run
+
+Each turn, the next participant gets the whole conversation so far as messages (the host's opening
+first, then every turn by speaker name) and its tools, and answers. The answer is written to the
+transcript and added to the conversation; then the scheduler waits the pace. A participant that
+raises is written as a failed turn, and the moot stops or goes on as `on_error` says. The run ends
+at the turn limit, at the phrase, or at that failure.
+
+```python
+from pathlib import Path
+from agent_entmoot import Transcript, read_moot, run
+
+outcome = run(read_moot("examples/hello/moot.yaml"), Transcript(Path("hello.jsonl")))
+outcome.turns, outcome.stopped_by  # 7, "phrase"
+```
+
+`run` takes `sleep`, `now` and `load` for tests, `watch` for a callback on each turn, and `turns`
+and `pace` to override the spec.
+
+## The Transcript
+
+One JSON object a line, one line a turn: the moot, the turn number, the time, the speaker, the text,
+the actions taken (tool, input, output), the model, the tokens, and a trace id for the run with a
+span id for the turn. The trace fields use OpenTelemetry's names (`trace.id`, `span.id`,
+`gen_ai.usage.input_tokens`), the same ones context pods write to their telemetry, so a reader can
+join the two by trace id. Unlike telemetry, the transcript holds the text; that's its purpose.
+
+`agent-entmoot render t.jsonl` writes it as Markdown: a heading per turn, the actions under each,
+and a tally at the end.
+
+## Development
+
+Needs [uv](https://docs.astral.sh/uv/).
+
+```sh
+uv sync
+uv run pre-commit install
+
+uv run pytest                      # tests, with network access blocked
+uv run mypy                        # types, strict
+uv run ruff check                  # lint
+uv run ruff format                 # formatting
+uv run pre-commit run --all-files  # lint, formatting, types, file checks, staged secrets
+uv run pre-commit run gitleaks-history --hook-stage manual  # secrets in every commit
+```
+
+The secret scan is gitleaks, which pre-commit builds the first time it runs, with a Go toolchain it
+downloads for the purpose.
+
+CI runs the hooks, scans every commit in the history for secrets, builds the wheel and runs the
+tests on every pull request, across the supported Python versions. Dependabot proposes dependency
+updates weekly, and security fixes as soon as they're published.
+
+agent-commons isn't on PyPI yet; `pyproject.toml` pins it to a commit of its repo, and the pin
+becomes a version once it's published.
+
+`CONTRIBUTING.md` says how a change gets in, and which rules the checks hold it to.
+
+## Releasing
+
+1. In a pull request, run `uv version X.Y.Z`, which sets the version in both `pyproject.toml` and
+   `uv.lock`, and give the version a section in `CHANGELOG.md`
+2. Once it's merged, tag main and push the tag:
+
+   ```sh
+   git switch main && git pull
+   git tag vX.Y.Z && git push origin vX.Y.Z
+   ```
+
+The tag starts the release workflow. It runs CI on the tagged commit, and refuses a tag on a commit
+that isn't on main, a tag that doesn't match the version, and a version with no changelog notes.
+Then it builds the package, checks its metadata, publishes it to PyPI through trusted publishing,
+and creates the GitHub release with the changelog section as its notes. `docs/decisions/0003` says
+why it works this way. PyPI has to know the publisher before the first release: project
+`agent-entmoot`, this repo, workflow `release.yml`, environment `pypi`.
+
+## License
+
+MIT.

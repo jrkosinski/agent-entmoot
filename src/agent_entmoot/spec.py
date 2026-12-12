@@ -1,0 +1,185 @@
+"""The moot spec: who takes part, who speaks when, how fast, and when it stops.
+
+    name: hello
+    opening: Say what you came to say, in a sentence.
+    host: host                      # who the opening is from; "host" when left out
+    participants:
+      - agent: agents/greeter.yaml  # an agent-commons spec, relative to this file
+      - agent: agents/poet.yaml
+        name: bard                  # how the transcript names them; the agent's name when left out
+        tools:                      # granted for the conversation, as agent-commons writes them
+          - MCP: {command: pod-server, args: [../pods/shop-data], id: shop-data}
+    order: round-robin              # the only order so far
+    pace: 2                         # seconds between turns; 0 when left out
+    stop:
+      turns: 9                      # the most turns; required
+      phrase: Goodbye               # also stop once a turn contains this
+    on_error: stop                  # or continue, skipping the failed turn
+
+An unknown key is refused.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from agent_commons import Capability, SpecError, parse_spec
+
+DEFAULT_HOST = "host"
+ORDERS = ("round-robin",)
+ON_ERROR = ("stop", "continue")
+
+KNOWN_KEYS = frozenset(
+    {"name", "opening", "host", "participants", "order", "pace", "stop", "on_error"}
+)
+PARTICIPANT_KEYS = frozenset({"agent", "name", "tools"})
+STOP_KEYS = frozenset({"turns", "phrase"})
+
+
+class MootSpecError(ValueError):
+    """A moot spec that can't be used, and why."""
+
+
+@dataclass(frozen=True)
+class Participant:
+    """One agent in the conversation."""
+
+    agent: Path
+    name: str | None = None
+    tools: tuple[Capability, ...] = ()
+
+
+@dataclass(frozen=True)
+class Stop:
+    """When the conversation ends."""
+
+    turns: int
+    phrase: str | None = None
+
+
+@dataclass(frozen=True)
+class MootSpec:
+    """One conversation, as its file describes it."""
+
+    name: str
+    opening: str
+    participants: tuple[Participant, ...]
+    stop: Stop
+    host: str = DEFAULT_HOST
+    order: Literal["round-robin"] = "round-robin"
+    pace: float = 0.0
+    on_error: Literal["stop", "continue"] = "stop"
+    path: Path | None = None
+
+
+def _mapping(value: object, what: str) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping) or not all(isinstance(k, str) for k in value):
+        raise MootSpecError(f"{what} must be a mapping with string keys")
+    return value
+
+
+def _known(mapping: Mapping[str, Any], known: frozenset[str], what: str) -> None:
+    unknown = sorted(set(mapping) - known)
+    if unknown:
+        raise MootSpecError(f"{what} has keys this package doesn't know: {', '.join(unknown)}")
+
+
+def _text(mapping: Mapping[str, Any], key: str, what: str, default: str | None = None) -> str:
+    value = mapping.get(key, default)
+    if not isinstance(value, str) or not value.strip():
+        raise MootSpecError(f"{what} needs {key!r}, a non-empty string")
+    return value
+
+
+def _tools(value: object, what: str) -> tuple[Capability, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise MootSpecError(f"{what}.tools must be a list")
+    try:
+        probe = parse_spec({"name": "p", "instructions": "p", "capabilities": value})
+    except SpecError as error:
+        raise MootSpecError(f"{what}.tools: {error}") from error
+    return probe.capabilities
+
+
+def _participant(item: object, position: int, folder: Path | None) -> Participant:
+    what = f"participants[{position}]"
+    mapping = _mapping(item, what)
+    _known(mapping, PARTICIPANT_KEYS, what)
+    agent = Path(_text(mapping, "agent", what))
+    if folder is not None and not agent.is_absolute():
+        agent = folder / agent
+    name = mapping.get("name")
+    if name is not None:
+        name = _text(mapping, "name", what)
+    return Participant(agent=agent, name=name, tools=_tools(mapping.get("tools"), what))
+
+
+def _stop(value: object) -> Stop:
+    mapping = _mapping(value, "'stop'")
+    _known(mapping, STOP_KEYS, "'stop'")
+    turns = mapping.get("turns")
+    if not isinstance(turns, int) or isinstance(turns, bool) or turns < 1:
+        raise MootSpecError("'stop.turns' must be a whole number of turns, at least 1")
+    phrase = mapping.get("phrase")
+    if phrase is not None:
+        phrase = _text(mapping, "phrase", "'stop'")
+    return Stop(turns=turns, phrase=phrase)
+
+
+def _choice(mapping: Mapping[str, Any], key: str, allowed: tuple[str, ...], default: str) -> str:
+    value = mapping.get(key, default)
+    if value not in allowed:
+        raise MootSpecError(f"{key!r} must be one of {', '.join(allowed)}")
+    return str(value)
+
+
+def parse_moot(data: object, *, path: Path | None = None) -> MootSpec:
+    """Build a moot spec from parsed YAML. Raises `MootSpecError` for anything it can't use."""
+    mapping = _mapping(data, "the moot")
+    _known(mapping, KNOWN_KEYS, "the moot")
+    folder = path.parent if path is not None else None
+    participants_data = mapping.get("participants")
+    if not isinstance(participants_data, list) or not participants_data:
+        raise MootSpecError("'participants' must be a list with at least one participant")
+    participants = tuple(_participant(p, i, folder) for i, p in enumerate(participants_data))
+    pace = mapping.get("pace", 0)
+    if isinstance(pace, bool) or not isinstance(pace, int | float) or pace < 0:
+        raise MootSpecError("'pace' must be a number of seconds, zero or more")
+    if "stop" not in mapping:
+        raise MootSpecError("the moot needs 'stop', with at least 'turns'")
+    _choice(mapping, "order", ORDERS, "round-robin")
+    on_error = _choice(mapping, "on_error", ON_ERROR, "stop")
+    return MootSpec(
+        name=_text(mapping, "name", "the moot"),
+        opening=_text(mapping, "opening", "the moot"),
+        host=_text(mapping, "host", "the moot", DEFAULT_HOST),
+        participants=participants,
+        order="round-robin",
+        pace=float(pace),
+        stop=_stop(mapping["stop"]),
+        on_error="continue" if on_error == "continue" else "stop",
+        path=path,
+    )
+
+
+def read_moot(path: str | Path) -> MootSpec:
+    """Read a moot file."""
+    file = Path(path)
+    try:
+        text = file.read_text(encoding="utf-8")
+    except OSError as error:
+        raise MootSpecError(f"can't read {file}: {error}") from error
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        raise MootSpecError(f"{file} isn't valid YAML: {error}") from error
+    try:
+        return parse_moot(data, path=file.resolve())
+    except MootSpecError as error:
+        raise MootSpecError(f"{file}: {error}") from error
