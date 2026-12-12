@@ -14,7 +14,9 @@
     stop:
       turns: 9                      # the most turns; required
       phrase: Goodbye               # also stop once a turn contains this
-    on_error: stop                  # or continue, skipping the failed turn
+    on_error: continue              # skip a failed turn; stop, the default, ends the moot there
+    failures_in_a_row: 3            # under continue, a participant whose turns fail this many times
+                                    # running loses its seat; 3 when left out
 
 An unknown key is refused.
 """
@@ -33,9 +35,11 @@ from agent_commons import Capability, SpecError, parse_spec
 DEFAULT_HOST = "host"
 ORDERS = ("round-robin",)
 ON_ERROR = ("stop", "continue")
+DEFAULT_FAILURES_IN_A_ROW = 3  # Gastown blocks a worker respawned three times
 
 KNOWN_KEYS = frozenset(
     {"name", "opening", "host", "participants", "order", "pace", "stop", "on_error"}
+    | {"failures_in_a_row"}
 )
 PARTICIPANT_KEYS = frozenset({"agent", "name", "tools"})
 STOP_KEYS = frozenset({"turns", "phrase"})
@@ -75,6 +79,7 @@ class MootSpec:
     pace: float = 0.0
     on_error: Literal["stop", "continue"] = "stop"
     path: Path | None = None
+    failures_in_a_row: int = DEFAULT_FAILURES_IN_A_ROW
 
 
 def _mapping(value: object, what: str) -> Mapping[str, Any]:
@@ -174,6 +179,11 @@ def parse_moot(data: object, *, path: Path | None = None) -> MootSpec:
         raise MootSpecError("the moot needs 'stop', with at least 'turns'")
     _choice(mapping, "order", ORDERS, "round-robin")
     on_error = _choice(mapping, "on_error", ON_ERROR, "stop")
+    if "failures_in_a_row" in mapping and on_error != "continue":
+        raise MootSpecError("'failures_in_a_row' is for on_error: continue")
+    cap = mapping.get("failures_in_a_row", DEFAULT_FAILURES_IN_A_ROW)
+    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
+        raise MootSpecError("'failures_in_a_row' must be a whole number, one or more")
     return MootSpec(
         name=_text(mapping, "name", "the moot"),
         opening=_text(mapping, "opening", "the moot"),
@@ -183,6 +193,7 @@ def parse_moot(data: object, *, path: Path | None = None) -> MootSpec:
         pace=float(pace),
         stop=_stop(mapping["stop"]),
         on_error="continue" if on_error == "continue" else "stop",
+        failures_in_a_row=cap,
         path=path,
     )
 

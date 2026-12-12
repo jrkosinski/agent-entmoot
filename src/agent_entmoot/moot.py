@@ -23,7 +23,7 @@ Sleeper = Callable[[float], None]
 Clock = Callable[[], datetime]
 Watcher = Callable[[Record], None]
 
-StoppedBy = Literal["turns", "phrase", "error"]
+StoppedBy = Literal["turns", "phrase", "error", "failures"]
 
 
 class MootCannotRunError(ValueError):
@@ -38,6 +38,7 @@ class Outcome:
     failed: int
     stopped_by: StoppedBy
     trace_id: str
+    unseated: tuple[str, ...] = ()  # who lost their seats, in the order they lost them
 
 
 @dataclass(frozen=True)
@@ -144,6 +145,8 @@ def run(
 ) -> Outcome:
     """Hold the moot: every participant in turn until the stop rule says so.
 
+    Under `on_error: continue`, a participant whose turns fail `failures_in_a_row` times running
+    loses its seat, and the others go on in the same order; with no one left, the moot stops.
     `load`, `sleep` and `now` are swapped in tests. `watch` is called with each record as it's
     written. `turns` and `pace` override the spec's. The moot is a span, and each turn a span
     inside it, made by `tracer` (the program's, by default): see `tracing`.
@@ -157,10 +160,14 @@ def run(
     failed = 0
     stopped_by: StoppedBy = "turns"
     taken = 0
+    seated = list(seats)
+    position = 0
+    in_a_row = dict.fromkeys((s.name for s in seats), 0)
+    unseated: list[str] = []
     moot = tracing.start(using, f"moot {spec.name}", {"agent_entmoot.moot": spec.name})
     with trace.use_span(moot, end_on_exit=True):
         for turn in range(1, most + 1):
-            seat = seats[(turn - 1) % len(seats)]
+            seat = seated[position]
             at = now()
             attributes: tracing.TurnAttributes = {
                 "agent_entmoot.turn": turn,
@@ -169,6 +176,11 @@ def run(
             span = tracing.start(using, f"turn {turn}", attributes)
             with trace.use_span(span, end_on_exit=True):
                 record = _take(spec, turn, at, seat, messages, span)
+                in_a_row[seat.name] = 0 if record.ok else in_a_row[seat.name] + 1
+                cap = spec.failures_in_a_row
+                if spec.on_error == "continue" and not record.ok and in_a_row[seat.name] >= cap:
+                    record = replace(record, unseated=True)
+                    span.set_attribute("agent_entmoot.unseated", True)
             if record.ok:
                 messages.append(Message(seat.name, record.text))
             else:
@@ -180,6 +192,15 @@ def run(
             if not record.ok and spec.on_error == "stop":
                 stopped_by = "error"
                 break
+            if record.unseated:
+                seated.pop(position)
+                unseated.append(seat.name)
+                if not seated:
+                    stopped_by = "failures"
+                    break
+            else:
+                position += 1
+            position %= len(seated)
             if record.ok and spec.stop.phrase and spec.stop.phrase in record.text:
                 stopped_by = "phrase"
                 break
@@ -188,10 +209,20 @@ def run(
         moot.set_attribute("agent_entmoot.turns", taken)
         moot.set_attribute("agent_entmoot.failed", failed)
         moot.set_attribute("agent_entmoot.stopped_by", stopped_by)
+        if unseated:
+            moot.set_attribute("agent_entmoot.unseated", unseated)
         if stopped_by == "error":
             moot.set_status(Status(StatusCode.ERROR, "stopped at a failed turn"))
+        elif stopped_by == "failures":
+            moot.set_status(Status(StatusCode.ERROR, "stopped with every seat lost"))
     trace_id, _ = tracing.ids(moot)
-    return Outcome(turns=taken, failed=failed, stopped_by=stopped_by, trace_id=trace_id)
+    return Outcome(
+        turns=taken,
+        failed=failed,
+        stopped_by=stopped_by,
+        trace_id=trace_id,
+        unseated=tuple(unseated),
+    )
 
 
 def check_seats(seats: Sequence[Seat]) -> None:

@@ -104,6 +104,95 @@ def test_a_failure_is_skipped_when_told_to_continue(hello: Path, tmp_path: Path)
     assert all(not r.ok for r in transcript)
 
 
+def _failing(*names: str, on: tuple[int, ...] | None = None) -> object:
+    """A loader whose named participants fail: every turn, or only their own turns `on` lists."""
+
+    def loader(path: Path) -> Agent:
+        agent = load(path)
+        if agent.name not in names:
+            return agent
+        return agent_from(agent.spec, using=Flaky(agent.backend, on))
+
+    return loader
+
+
+class Flaky:
+    """Fails the turns `on` lists, counted from one, or every turn; takes the others as `inner`."""
+
+    name = "flaky"
+
+    def __init__(self, inner: object, on: tuple[int, ...] | None) -> None:
+        self.inner, self.on, self.taken = inner, on, 0
+
+    def run(
+        self, spec: AgentSpec, messages: Sequence[Message], tools: Sequence[Capability]
+    ) -> Turn:
+        """Fail, or take the turn."""
+        self.taken += 1
+        if self.on is None or self.taken in self.on:
+            raise RuntimeError(f"{spec.name} is out of order")
+        return self.inner.run(spec, messages, tools)  # type: ignore[attr-defined,no-any-return]
+
+
+def _continuing(hello: Path, cap: int) -> MootSpec:
+    return replace(read_moot(hello), on_error="continue", failures_in_a_row=cap)
+
+
+def test_a_participant_that_keeps_failing_loses_its_seat(hello: Path, tmp_path: Path) -> None:
+    transcript = Transcript(tmp_path / "t.jsonl")
+    seen: list[Record] = []
+    outcome = run(_continuing(hello, 2), transcript, load=_failing("skeptic"), watch=seen.append)  # type: ignore[arg-type]
+    records = list(transcript)
+    assert [(r.speaker, r.ok) for r in records] == [
+        ("greeter", True),
+        ("skeptic", False),
+        ("bard", True),
+        ("greeter", True),
+        ("skeptic", False),  # the second in a row: its seat goes
+        ("bard", True),
+        ("greeter", True),  # says goodbye
+    ]
+    assert [r.turn for r in records if r.unseated] == [5]
+    assert seen == records
+    assert outcome.unseated == ("skeptic",)
+    assert outcome.failed == 2
+    assert outcome.stopped_by == "phrase"
+
+
+def test_a_good_turn_starts_the_count_again(hello: Path, tmp_path: Path) -> None:
+    transcript = Transcript(tmp_path / "t.jsonl")
+    loader = _failing("skeptic", on=(1, 3))  # its first and third turns, the 2nd and 8th
+    spec = replace(_continuing(hello, 2), stop=Stop(turns=8))
+    outcome = run(spec, transcript, load=loader)  # type: ignore[arg-type]
+    assert outcome.turns == 8
+    assert outcome.unseated == ()
+    assert outcome.failed == 2
+    assert not any(r.unseated for r in transcript)
+
+
+def test_a_moot_with_no_one_left_stops(hello: Path, tmp_path: Path) -> None:
+    transcript = Transcript(tmp_path / "t.jsonl")
+    outcome = run(_continuing(hello, 2), transcript, load=failing_loader)
+    assert [(r.speaker, r.unseated) for r in transcript] == [
+        ("greeter", False),
+        ("skeptic", False),
+        ("bard", False),
+        ("greeter", True),
+        ("skeptic", True),
+        ("bard", True),
+    ]
+    assert outcome.turns == 6
+    assert outcome.stopped_by == "failures"
+    assert outcome.unseated == ("greeter", "skeptic", "bard")
+
+
+def test_only_a_failed_turn_costs_a_seat(hello: Path, tmp_path: Path) -> None:
+    spec = _continuing(hello, 0)  # past parse_moot, which refuses it
+    outcome = run(spec, Transcript(tmp_path / "t.jsonl"))
+    assert outcome.unseated == ()
+    assert outcome.stopped_by == "phrase"
+
+
 def test_participants_need_distinct_names(hello: Path) -> None:
     spec = read_moot(hello)
     first = spec.participants[0]

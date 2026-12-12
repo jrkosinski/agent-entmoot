@@ -35,11 +35,14 @@ class Record:
     trace_id: str = ""
     span_id: str = ""
     format: int = field(default=FORMAT)
+    unseated: bool = False  # a failed turn that cost the speaker its seat
 
     def to_json(self) -> str:
         """The record as one JSON line, under OpenTelemetry's field names where it has them."""
         data = asdict(self)
         data["actions"] = list(data["actions"])
+        if not data["unseated"]:  # said only of the turn that cost a seat
+            del data["unseated"]
         for own, otel in FIELD_NAMES.items():
             data[otel] = data.pop(own)
         return json.dumps(data, ensure_ascii=False, sort_keys=True)
@@ -102,6 +105,8 @@ def render(records: Iterable[Record]) -> str:
         out.append("")
         if not t.ok:
             out.append(f"Failed: {t.error}")
+            if t.unseated:
+                out.extend(["", f"{t.speaker} loses its seat."])
         else:  # quoted, so no line of a reply can pass for a turn's heading or the tally's rule
             out.extend(f"> {line}".rstrip() for line in t.text.splitlines() or [""])
         for action in t.actions:
