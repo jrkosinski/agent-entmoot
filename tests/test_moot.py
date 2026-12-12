@@ -2,13 +2,24 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from agent_commons import (
+    Agent,
+    AgentSpec,
+    Capability,
+    Message,
+    SpecError,
+    Turn,
+    agent_from,
+    load,
+)
 
 from agent_entmoot import Record, Transcript, read_moot, run
-from agent_entmoot.moot import participants_of
+from agent_entmoot.moot import MootCannotRunError, participants_of
 from agent_entmoot.spec import MootSpec, Participant, Stop
 from conftest import failing_loader
 
@@ -111,3 +122,84 @@ def test_stop_without_phrase_runs_to_the_turn_limit(hello: Path, tmp_path: Path)
     spec = MootSpec(**{**spec.__dict__, "stop": Stop(turns=2)})
     outcome = run(spec, Transcript(tmp_path / "t.jsonl"))
     assert (outcome.turns, outcome.stopped_by) == (2, "turns")
+
+
+class Refusing:
+    """A backend whose check refuses every spec."""
+
+    name = "refusing"
+
+    def check(self, spec: AgentSpec) -> None:
+        """Refuse."""
+        raise SpecError(f"{spec.name}: not here")
+
+    def run(
+        self, spec: AgentSpec, messages: Sequence[Message], tools: Sequence[Capability]
+    ) -> Turn:
+        """Never reached."""
+        raise AssertionError((spec, messages, tools))
+
+
+def _refusing(path: Path) -> Agent:
+    return agent_from(load(path).spec, using=Refusing())
+
+
+def test_the_check_is_the_seats_own_backends(hello: Path) -> None:
+    with pytest.raises(MootCannotRunError, match="greeter: not here"):
+        participants_of(read_moot(hello), load=_refusing)
+
+
+def test_every_refusal_is_named_at_once(hello: Path) -> None:
+    with pytest.raises(MootCannotRunError) as raised:
+        participants_of(read_moot(hello), load=_refusing)
+    lines = str(raised.value).splitlines()
+    assert lines[0] == "3 participants can't run:"
+    assert lines[1:] == ["greeter: not here", "skeptic: not here", "bard: not here"]
+
+
+class Broken(Refusing):
+    """A backend whose check fails in a way no one planned for."""
+
+    def check(self, spec: AgentSpec) -> None:
+        """Break."""
+        raise RuntimeError(f"no home for {spec.name}")
+
+
+def test_a_check_that_breaks_is_reported_like_a_refusal(hello: Path) -> None:
+    def broken(path: Path) -> Agent:
+        return agent_from(load(path).spec, using=Broken())
+
+    with pytest.raises(MootCannotRunError, match="greeter: RuntimeError: no home for greeter"):
+        participants_of(read_moot(hello), load=broken)
+
+
+def test_the_checks_run_before_the_first_turn(hello: Path, tmp_path: Path) -> None:
+    transcript = Transcript(tmp_path / "t.jsonl")
+    with pytest.raises(MootCannotRunError):
+        run(read_moot(hello), transcript, load=_refusing)
+    assert list(transcript) == []
+
+
+def test_a_renamed_participant_knows_its_own_messages(hello: Path, tmp_path: Path) -> None:
+    transcript = Transcript(tmp_path / "t.jsonl")
+    run(read_moot(hello), transcript, sleep=lambda _: None)
+    said = [r.text for r in transcript if r.speaker == "bard"]
+    assert said == [
+        "Hello, said the morning to the moss.",
+        "Grey as a heron, standing in the stream.",
+    ]
+
+
+class Willing(Refusing):
+    """A backend whose check passes every spec."""
+
+    def check(self, spec: AgentSpec) -> None:
+        """Pass."""
+        del spec
+
+
+def test_a_check_that_passes_lets_the_moot_run(hello: Path) -> None:
+    def willing(path: Path) -> Agent:
+        return agent_from(load(path).spec, using=Willing())
+
+    assert participants_of(read_moot(hello), load=willing) == ["greeter", "skeptic", "bard"]

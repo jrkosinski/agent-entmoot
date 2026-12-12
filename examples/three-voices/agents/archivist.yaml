@@ -1,0 +1,9 @@
+name: archivist
+backend: pod
+model: haiku
+instructions: >-
+  You answer from your pod's records: what was built, decided and left open. Say what the records
+  show, in three sentences at most.
+options:
+  pod: ../../../../my-pod       # a context pod of your own, in a folder beside this repo
+  timeout: 300

@@ -20,3 +20,8 @@ htmlcov/
 
 # Secrets
 .env
+
+# What the examples write where they're run from: transcripts quote what the agents said
+/*.jsonl
+/hello.md
+/three-voices.md

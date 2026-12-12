@@ -8,6 +8,7 @@ import pytest
 from agent_commons import Capability
 
 from agent_entmoot import MootSpec, MootSpecError, Participant, Stop, parse_moot, read_moot
+from conftest import EXAMPLES
 
 MINIMAL = {
     "name": "m",
@@ -100,3 +101,12 @@ def test_read_moot_resolves_paths_and_names_the_file(hello: Path, tmp_path: Path
         read_moot(bad)
     with pytest.raises(MootSpecError, match="can't read"):
         read_moot(tmp_path / "missing.yaml")
+
+
+def test_the_three_voices_example_reads() -> None:
+    from agent_commons import read_spec
+
+    moot = read_moot(EXAMPLES / "three-voices" / "moot.yaml")
+    assert moot.stop.turns == 10
+    backends = [read_spec(p.agent).backend for p in moot.participants]
+    assert backends == ["claude", "claude", "pod"]

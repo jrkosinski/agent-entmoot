@@ -67,3 +67,53 @@ def test_render_to_stdout_and_to_a_file(
     md = tmp_path / "t.md"
     assert main(["render", str(out), "-o", str(md)]) == 0
     assert md.read_text(encoding="utf-8") == text
+
+
+def test_check_asks_each_backend_whether_it_can_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "archivist.yaml").write_text(
+        "name: archivist\nbackend: pod\ninstructions: x\noptions: {pod: no-such-pod}\n",
+        encoding="utf-8",
+    )
+    moot = tmp_path / "moot.yaml"
+    moot.write_text(
+        "name: m\nopening: x\nparticipants: [{agent: archivist.yaml}]\nstop: {turns: 1}\n",
+        encoding="utf-8",
+    )
+    assert main(["check", str(moot)]) == 1
+    assert "archivist:" in capsys.readouterr().err
+    assert main(["run", str(moot), "--transcript", str(tmp_path / "t.jsonl")]) == 1
+    assert "archivist:" in capsys.readouterr().err
+    assert not (tmp_path / "t.jsonl").exists()  # refused before the first turn
+
+
+def test_check_says_when_a_backend_is_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AGENT_COMMONS_CLAUDE", str(tmp_path / "no-claude"))
+    (tmp_path / "builder.yaml").write_text(
+        "name: builder\nbackend: claude\ninstructions: x\n", encoding="utf-8"
+    )
+    moot = tmp_path / "moot.yaml"
+    moot.write_text(
+        "name: m\nopening: x\nparticipants: [{agent: builder.yaml}]\nstop: {turns: 1}\n",
+        encoding="utf-8",
+    )
+    assert main(["check", str(moot)]) == 1
+    assert "builder:" in capsys.readouterr().err
+
+
+def test_a_failed_turn_is_printed_with_its_error(capsys: pytest.CaptureFixture[str]) -> None:
+    from agent_entmoot import Record
+    from agent_entmoot.cli import _say
+
+    _say(Record(moot="m", turn=3, at="t", speaker="archivist", text="", ok=False, error="E: x"))
+    assert capsys.readouterr().out == "[3] archivist failed: E: x\n"
+
+
+def test_render_of_a_transcript_that_is_not_there(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["render", str(tmp_path / "none.jsonl")]) == 1
+    assert "none.jsonl: no such transcript" in capsys.readouterr().err
