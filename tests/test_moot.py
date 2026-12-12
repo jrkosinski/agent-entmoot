@@ -2,10 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from agent_commons import (
+    Agent,
+    AgentSpec,
+    Capability,
+    Message,
+    SpecError,
+    Turn,
+    agent_from,
+    load,
+)
 
 from agent_entmoot import Record, Transcript, read_moot, run
 from agent_entmoot.moot import participants_of
@@ -111,3 +122,27 @@ def test_stop_without_phrase_runs_to_the_turn_limit(hello: Path, tmp_path: Path)
     spec = MootSpec(**{**spec.__dict__, "stop": Stop(turns=2)})
     outcome = run(spec, Transcript(tmp_path / "t.jsonl"))
     assert (outcome.turns, outcome.stopped_by) == (2, "turns")
+
+
+class Refusing:
+    """A backend whose check refuses every spec."""
+
+    name = "refusing"
+
+    def check(self, spec: AgentSpec) -> None:
+        """Refuse."""
+        raise SpecError(f"{spec.name}: not here")
+
+    def run(
+        self, spec: AgentSpec, messages: Sequence[Message], tools: Sequence[Capability]
+    ) -> Turn:
+        """Never reached."""
+        raise AssertionError((spec, messages, tools))
+
+
+def test_the_check_is_the_seats_own_backends(hello: Path) -> None:
+    def refusing(path: Path) -> Agent:
+        return agent_from(load(path).spec, using=Refusing())
+
+    with pytest.raises(SpecError, match="greeter: not here"):
+        participants_of(read_moot(hello), load=refusing)

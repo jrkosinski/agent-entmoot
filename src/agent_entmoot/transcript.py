@@ -98,7 +98,7 @@ def render(records: Iterable[Record]) -> str:
     for t in turns:
         out.append(f"## {t.turn}. {t.speaker}")
         out.append("")
-        out.append(f"*{t.at}*")
+        out.append(f"*{t.at}, {t.model}*" if t.model else f"*{t.at}*")
         out.append("")
         if not t.ok:
             out.append(f"Failed: {t.error}")

@@ -7,7 +7,16 @@ its GitHub release notes.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- An example moot, `three-voices`: two agents on headless Claude Code and one context pod, ten turns
+- The render names each turn's model
+
+### Changed
+
+- agentcommons is pinned at the commit with its `claude` and `pod` backends, with the `pod` extra
+- `check` runs each participant's backend check, so a pod that isn't there, a Claude Code that can't
+  be found or a missing extra is reported before a run
 
 ## [0.0.1] - 2026-12-12
 

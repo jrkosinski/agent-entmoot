@@ -8,7 +8,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "John R. Kosinski" }]
 requires-python = ">=3.12"
 dependencies = [
-    "agentcommons",
+    "agentcommons[pod]",
     "pyyaml>=6.0.3,<7",
 ]
 classifiers = [
@@ -27,7 +27,7 @@ agent-entmoot = "agent_entmoot.cli:main"
 
 # agentcommons isn't on PyPI yet: pinned to a commit of its repo until it is, then a version.
 [tool.uv.sources]
-agentcommons = { git = "https://github.com/jrkosinski/agent-commons", rev = "0cd102fcde714c8093f33a4f02de6d26f6c5c357" }
+agentcommons = { git = "https://github.com/jrkosinski/agent-commons", rev = "2b97b94ff49c2b3cd6f476c2624b346b8672ae81" }
 
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]

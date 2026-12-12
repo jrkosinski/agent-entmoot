@@ -7,16 +7,17 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from agent_commons import SpecError, UnknownBackend
+from agent_commons import BackendUnavailable, SpecError, UnknownBackend
 
 from .moot import participants_of, run
 from .spec import MootSpecError, read_moot
 from .transcript import Record, Transcript, render
 
-CANNOT_RUN = (MootSpecError, SpecError, UnknownBackend, ValueError, OSError)
+CANNOT_RUN = (MootSpecError, SpecError, UnknownBackend, BackendUnavailable, ValueError, OSError)
 
 
 def _check(path: str) -> int:
+    """Read the moot, load its agents and ask each backend whether it can run them."""
     try:
         spec = read_moot(path)
         names = participants_of(spec)

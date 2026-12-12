@@ -140,5 +140,15 @@ def run(
 
 
 def participants_of(spec: MootSpec, load: Loader = load_agent) -> Sequence[str]:
-    """The participants' names, with their agents loaded to prove the moot can run."""
-    return [s.name for s in seats_for(spec, load)]
+    """The participants' names, with their agents loaded and each backend's check passed.
+
+    A backend's check refuses what its run would: a pod that isn't there, a Claude Code that can't
+    be found, a missing extra. It's the backend each seat will run on, whatever `load` gave it.
+    Raises what the check raises.
+    """
+    seats = seats_for(spec, load)
+    for seat in seats:
+        check = getattr(seat.agent.backend, "check", None)
+        if callable(check):
+            check(seat.agent.spec)
+    return [s.name for s in seats]

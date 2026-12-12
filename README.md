@@ -7,7 +7,7 @@ Agents in conversation at a set pace, with a transcript of what each said and di
 An Entmoot is Tolkien's gathering of Ents, who take three days to agree that it's worth saying good
 morning. This one is faster, but the pace is yours to set. You name the participants (each an
 [agent-commons](https://github.com/jrkosinski/agent-commons) spec: a prompt and a model, a
-desire-paths context pod, anything with a backend), who speaks when, how fast, and when it stops.
+context pod, anything with a backend), who speaks when, how fast, and when it stops.
 The scheduler turns them, hands each the conversation so far, and writes every turn to a JSONL
 transcript that renders as Markdown.
 
@@ -28,9 +28,20 @@ agent-entmoot render hello.jsonl
 
 ## Status
 
-The moot spec, the round-robin scheduler, the transcript and its render work, with a command line
-and an example that runs offline on scripted agents. Agents that call a model arrive with
-agent-commons' backends; the moot doesn't change for them.
+The moot spec, the round-robin scheduler, the transcript and its render work, with a command line.
+Participants run on any agent-commons backend: scripted, headless Claude Code (`claude`),
+pydantic-ai, or a context pod (`pod`). `examples/hello` runs offline on scripted agents.
+`examples/three-voices` is two agents on Claude Code and one context pod, ten turns: it needs Claude
+Code logged in and a pod of your own, named in `agents/archivist.yaml`.
+
+```sh
+agent-entmoot check examples/three-voices/moot.yaml   # asks each backend whether it can run
+agent-entmoot run examples/three-voices/moot.yaml
+agent-entmoot render three-voices.jsonl -o three-voices.md
+```
+
+`check` loads every participant's agent and runs its backend's own check, so a pod that isn't there
+or a Claude Code that can't be found shows before the first turn.
 
 ## The Moot
 
@@ -84,8 +95,8 @@ span id for the turn. The trace fields use OpenTelemetry's names (`trace.id`, `s
 `gen_ai.usage.input_tokens`), the same ones context pods write to their telemetry, so a reader can
 join the two by trace id. Unlike telemetry, the transcript holds the text; that's its purpose.
 
-`agent-entmoot render t.jsonl` writes it as Markdown: a heading per turn, the actions under each,
-and a tally at the end.
+`agent-entmoot render t.jsonl` writes it as Markdown: a heading per turn with its time and model,
+the actions under each, and a tally at the end.
 
 ## Development
 
