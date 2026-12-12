@@ -41,7 +41,13 @@ agent-entmoot render three-voices.jsonl -o three-voices.md
 ```
 
 `check` loads every participant's agent and runs its backend's own check, so a pod that isn't there
-or a Claude Code that can't be found shows before the first turn.
+or a Claude Code that can't be found shows before anything is spent; `run` does the same before its
+first turn, and names every participant that can't run. Tools a moot grants a participant aren't
+checked until its turn. Participants on pydantic-ai need `pip install 'agent-entmoot[pydantic-ai]'`;
+the other backends come with the package.
+
+A participant the moot renames (`name:`) takes that name in the conversation, so its backend knows
+which messages were its own.
 
 ## The Moot
 
@@ -96,7 +102,8 @@ span id for the turn. The trace fields use OpenTelemetry's names (`trace.id`, `s
 join the two by trace id. Unlike telemetry, the transcript holds the text; that's its purpose.
 
 `agent-entmoot render t.jsonl` writes it as Markdown: a heading per turn with its time and model,
-the actions under each, and a tally at the end.
+the turn's text quoted (so no line of a reply can pass for a heading), the actions under each, and a
+tally at the end.
 
 ## Development
 

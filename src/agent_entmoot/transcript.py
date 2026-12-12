@@ -102,8 +102,8 @@ def render(records: Iterable[Record]) -> str:
         out.append("")
         if not t.ok:
             out.append(f"Failed: {t.error}")
-        else:
-            out.append(t.text)
+        else:  # quoted, so no line of a reply can pass for a turn's heading or the tally's rule
+            out.extend(f"> {line}".rstrip() for line in t.text.splitlines() or [""])
         for action in t.actions:
             status = "" if action.get("ok", True) else " (failed)"
             out.append("")

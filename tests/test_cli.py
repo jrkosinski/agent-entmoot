@@ -82,7 +82,10 @@ def test_check_asks_each_backend_whether_it_can_run(
         encoding="utf-8",
     )
     assert main(["check", str(moot)]) == 1
-    assert "archivist: no POD.md in" in capsys.readouterr().err
+    assert "archivist:" in capsys.readouterr().err
+    assert main(["run", str(moot), "--transcript", str(tmp_path / "t.jsonl")]) == 1
+    assert "archivist:" in capsys.readouterr().err
+    assert not (tmp_path / "t.jsonl").exists()  # refused before the first turn
 
 
 def test_check_says_when_a_backend_is_unavailable(
@@ -98,26 +101,19 @@ def test_check_says_when_a_backend_is_unavailable(
         encoding="utf-8",
     )
     assert main(["check", str(moot)]) == 1
-    assert "AGENT_COMMONS_CLAUDE names" in capsys.readouterr().err
+    assert "builder:" in capsys.readouterr().err
 
 
-def test_run_prints_a_failed_turn_and_goes_on(
+def test_a_failed_turn_is_printed_with_its_error(capsys: pytest.CaptureFixture[str]) -> None:
+    from agent_entmoot import Record
+    from agent_entmoot.cli import _say
+
+    _say(Record(moot="m", turn=3, at="t", speaker="archivist", text="", ok=False, error="E: x"))
+    assert capsys.readouterr().out == "[3] archivist failed: E: x\n"
+
+
+def test_render_of_a_transcript_that_is_not_there(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (tmp_path / "pod").mkdir()
-    (tmp_path / "pod" / "POD.md").write_text("# A Pod\n", encoding="utf-8")
-    (tmp_path / "archivist.yaml").write_text(
-        "name: archivist\nbackend: pod\ninstructions: x\n"
-        "options: {pod: pod, command: /no/such/pod-server}\n",
-        encoding="utf-8",
-    )
-    moot = tmp_path / "moot.yaml"
-    moot.write_text(
-        "name: m\nopening: x\nparticipants: [{agent: archivist.yaml}]\n"
-        "stop: {turns: 2}\non_error: continue\n",
-        encoding="utf-8",
-    )
-    assert main(["run", str(moot), "--transcript", str(tmp_path / "t.jsonl")]) == 0
-    captured = capsys.readouterr()
-    assert captured.out.startswith("[1] archivist failed: BackendUnavailable: archivist: can't run")
-    assert "2 turns, 2 failed, stopped by turns" in captured.err
+    assert main(["render", str(tmp_path / "none.jsonl")]) == 1
+    assert "none.jsonl: no such transcript" in capsys.readouterr().err

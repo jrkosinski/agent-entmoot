@@ -24,3 +24,21 @@ def test_the_package_ships_its_types() -> None:
 def test_changelog_has_an_unreleased_section() -> None:
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert re.search(r"^## \[Unreleased\]", changelog, flags=re.MULTILINE)
+
+
+def test_each_model_backend_has_its_extra() -> None:
+    import tomllib
+
+    project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert "agentcommons[pod]" in project["dependencies"]
+    assert project["optional-dependencies"]["pydantic-ai"] == ["agentcommons[pydantic-ai]"]
+
+
+def test_the_examples_placeholder_pod_is_outside_the_repo() -> None:
+    from agent_commons import read_spec
+
+    repo = Path(__file__).resolve().parents[1]
+    spec = read_spec(repo / "examples" / "three-voices" / "agents" / "archivist.yaml")
+    assert spec.folder is not None
+    pod = (spec.folder / spec.options["pod"]).resolve()
+    assert not pod.is_relative_to(repo)

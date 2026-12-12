@@ -55,6 +55,9 @@ def _run(path: str, out: str | None, turns: int | None, pace: float | None, quie
 
 
 def _render(path: str, out: str | None) -> int:
+    if not Path(path).is_file():
+        print(f"{path}: no such transcript", file=sys.stderr)
+        return 1
     text = render(Transcript(Path(path)))
     if out:
         Path(out).write_text(text, encoding="utf-8")
@@ -67,7 +70,9 @@ def parser() -> argparse.ArgumentParser:
     """The command line."""
     top = argparse.ArgumentParser(prog="agent-entmoot", description=__doc__)
     commands = top.add_subparsers(dest="command", required=True)
-    check = commands.add_parser("check", help="read a moot and load its participants")
+    check = commands.add_parser(
+        "check", help="read a moot, load its participants and ask each backend whether it can run"
+    )
     check.add_argument("moot", help="the moot file")
     run_ = commands.add_parser("run", help="hold the moot, printing each turn")
     run_.add_argument("moot", help="the moot file")

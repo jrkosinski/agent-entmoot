@@ -19,7 +19,7 @@ from agent_commons import (
 )
 
 from agent_entmoot import Record, Transcript, read_moot, run
-from agent_entmoot.moot import participants_of
+from agent_entmoot.moot import MootCannotRunError, participants_of
 from agent_entmoot.spec import MootSpec, Participant, Stop
 from conftest import failing_loader
 
@@ -140,9 +140,66 @@ class Refusing:
         raise AssertionError((spec, messages, tools))
 
 
-def test_the_check_is_the_seats_own_backends(hello: Path) -> None:
-    def refusing(path: Path) -> Agent:
-        return agent_from(load(path).spec, using=Refusing())
+def _refusing(path: Path) -> Agent:
+    return agent_from(load(path).spec, using=Refusing())
 
-    with pytest.raises(SpecError, match="greeter: not here"):
-        participants_of(read_moot(hello), load=refusing)
+
+def test_the_check_is_the_seats_own_backends(hello: Path) -> None:
+    with pytest.raises(MootCannotRunError, match="greeter: not here"):
+        participants_of(read_moot(hello), load=_refusing)
+
+
+def test_every_refusal_is_named_at_once(hello: Path) -> None:
+    with pytest.raises(MootCannotRunError) as raised:
+        participants_of(read_moot(hello), load=_refusing)
+    lines = str(raised.value).splitlines()
+    assert lines[0] == "3 participants can't run:"
+    assert lines[1:] == ["greeter: not here", "skeptic: not here", "bard: not here"]
+
+
+class Broken(Refusing):
+    """A backend whose check fails in a way no one planned for."""
+
+    def check(self, spec: AgentSpec) -> None:
+        """Break."""
+        raise RuntimeError(f"no home for {spec.name}")
+
+
+def test_a_check_that_breaks_is_reported_like_a_refusal(hello: Path) -> None:
+    def broken(path: Path) -> Agent:
+        return agent_from(load(path).spec, using=Broken())
+
+    with pytest.raises(MootCannotRunError, match="greeter: RuntimeError: no home for greeter"):
+        participants_of(read_moot(hello), load=broken)
+
+
+def test_the_checks_run_before_the_first_turn(hello: Path, tmp_path: Path) -> None:
+    transcript = Transcript(tmp_path / "t.jsonl")
+    with pytest.raises(MootCannotRunError):
+        run(read_moot(hello), transcript, load=_refusing)
+    assert list(transcript) == []
+
+
+def test_a_renamed_participant_knows_its_own_messages(hello: Path, tmp_path: Path) -> None:
+    transcript = Transcript(tmp_path / "t.jsonl")
+    run(read_moot(hello), transcript, sleep=lambda _: None)
+    said = [r.text for r in transcript if r.speaker == "bard"]
+    assert said == [
+        "Hello, said the morning to the moss.",
+        "Grey as a heron, standing in the stream.",
+    ]
+
+
+class Willing(Refusing):
+    """A backend whose check passes every spec."""
+
+    def check(self, spec: AgentSpec) -> None:
+        """Pass."""
+        del spec
+
+
+def test_a_check_that_passes_lets_the_moot_run(hello: Path) -> None:
+    def willing(path: Path) -> Agent:
+        return agent_from(load(path).spec, using=Willing())
+
+    assert participants_of(read_moot(hello), load=willing) == ["greeter", "skeptic", "bard"]

@@ -12,11 +12,20 @@ its GitHub release notes.
 - An example moot, `three-voices`: two agents on headless Claude Code and one context pod, ten turns
 - The render names each turn's model
 
+- A `pydantic-ai` extra, for participants on agent-commons' pydantic-ai backend
+
 ### Changed
 
 - agentcommons is pinned at the commit with its `claude` and `pod` backends, with the `pod` extra
-- `check` runs each participant's backend check, so a pod that isn't there, a Claude Code that can't
-  be found or a missing extra is reported before a run
+- `check`, and `run` before its first turn, ask each participant's backend whether it can run, and
+  name every participant that can't
+- The render quotes each turn's text
+
+### Fixed
+
+- A participant renamed in the moot takes that name in the conversation; before, its backend
+  didn't know its own messages, and a scripted one repeated itself
+- `render` of a transcript that isn't there is an error, not an empty document
 
 ## [0.0.1] - 2026-12-12
 

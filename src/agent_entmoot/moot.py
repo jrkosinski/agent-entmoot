@@ -5,12 +5,12 @@ from __future__ import annotations
 import secrets
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from agent_commons import Agent, Message
+from agent_commons import Agent, BackendUnavailable, Message, SpecError, agent_from
 from agent_commons import load as load_agent
 
 from .spec import MootSpec, Participant
@@ -22,6 +22,10 @@ Clock = Callable[[], datetime]
 Watcher = Callable[[Record], None]
 
 StoppedBy = Literal["turns", "phrase", "error"]
+
+
+class MootCannotRunError(ValueError):
+    """Participants whose backends say they can't run, each named, one a line."""
 
 
 @dataclass(frozen=True)
@@ -47,9 +51,20 @@ class Seat:
         return self.participant.name or self.agent.name
 
 
+def _seated(participant: Participant, load: Loader) -> Seat:
+    agent = load(participant.agent)
+    if participant.name and participant.name != agent.name:
+        # A backend finds the agent's own messages by its name, so the agent takes the seat's.
+        agent = agent_from(replace(agent.spec, name=participant.name), using=agent.backend)
+    return Seat(participant, agent)
+
+
 def seats_for(spec: MootSpec, load: Loader = load_agent) -> tuple[Seat, ...]:
-    """Load every participant's agent. Names must be distinct; the transcript keys on them."""
-    seats = tuple(Seat(p, load(p.agent)) for p in spec.participants)
+    """Load every participant's agent, under the participant's name when the moot gives one.
+
+    Names must be distinct; the transcript keys on them.
+    """
+    seats = tuple(_seated(p, load) for p in spec.participants)
     names = [s.name for s in seats]
     doubled = sorted({n for n in names if names.count(n) > 1})
     if doubled:
@@ -94,6 +109,7 @@ def run(
     written. `turns` and `pace` override the spec's.
     """
     seats = seats_for(spec, load)
+    check_seats(seats)
     most = spec.stop.turns if turns is None else turns
     wait = spec.pace if pace is None else pace
     trace = secrets.token_hex(16)
@@ -139,16 +155,34 @@ def run(
     return Outcome(turns=taken, failed=failed, stopped_by=stopped_by, trace_id=trace)
 
 
-def participants_of(spec: MootSpec, load: Loader = load_agent) -> Sequence[str]:
-    """The participants' names, with their agents loaded and each backend's check passed.
+def check_seats(seats: Sequence[Seat]) -> None:
+    """Ask each seat's backend whether it can run the seat's agent; raise naming every refusal.
 
-    A backend's check refuses what its run would: a pod that isn't there, a Claude Code that can't
-    be found, a missing extra. It's the backend each seat will run on, whatever `load` gave it.
-    Raises what the check raises.
+    It's the backend the seat will run on, whatever loaded it. A check refuses what the backend's
+    run would on the spec alone: a pod that isn't there, a Claude Code that can't be found. Tools
+    the moot grants aren't checked until their turn, since agent-commons' check takes no tools.
     """
-    seats = seats_for(spec, load)
+    refused = []
     for seat in seats:
         check = getattr(seat.agent.backend, "check", None)
-        if callable(check):
+        if not callable(check):
+            continue
+        try:
             check(seat.agent.spec)
+        except (SpecError, BackendUnavailable) as error:
+            said = str(error)
+        except Exception as error:  # a plugin's, so anything it raises is its refusal
+            said = f"{type(error).__name__}: {error}"
+        else:
+            continue
+        refused.append(said if said.startswith(f"{seat.name}:") else f"{seat.name}: {said}")
+    if refused:
+        count = f"{len(refused)} participant{'s' if len(refused) > 1 else ''}"
+        raise MootCannotRunError("\n".join([f"{count} can't run:", *refused]))
+
+
+def participants_of(spec: MootSpec, load: Loader = load_agent) -> Sequence[str]:
+    """The participants' names, with their agents loaded and each backend's check passed."""
+    seats = seats_for(spec, load)
+    check_seats(seats)
     return [s.name for s in seats]

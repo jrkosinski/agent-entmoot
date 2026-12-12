@@ -19,6 +19,10 @@ classifiers = [
     "Typing :: Typed",
 ]
 
+[project.optional-dependencies]
+# Participants on the pydantic-ai backend; claude, pod and scripted need nothing more.
+pydantic-ai = ["agentcommons[pydantic-ai]"]
+
 [project.urls]
 Repository = "https://github.com/jrkosinski/agent-entmoot"
 
