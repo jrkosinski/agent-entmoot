@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from agent_commons import (
     Turn,
     agent_from,
     load,
+    parse_spec,
 )
 
 from agent_entmoot import Record, Transcript, read_moot, run
@@ -129,8 +131,9 @@ class Refusing:
 
     name = "refusing"
 
-    def check(self, spec: AgentSpec) -> None:
+    def check(self, spec: AgentSpec, tools: Sequence[Capability]) -> None:
         """Refuse."""
+        del tools
         raise SpecError(f"{spec.name}: not here")
 
     def run(
@@ -160,8 +163,9 @@ def test_every_refusal_is_named_at_once(hello: Path) -> None:
 class Broken(Refusing):
     """A backend whose check fails in a way no one planned for."""
 
-    def check(self, spec: AgentSpec) -> None:
+    def check(self, spec: AgentSpec, tools: Sequence[Capability]) -> None:
         """Break."""
+        del tools
         raise RuntimeError(f"no home for {spec.name}")
 
 
@@ -193,9 +197,12 @@ def test_a_renamed_participant_knows_its_own_messages(hello: Path, tmp_path: Pat
 class Willing(Refusing):
     """A backend whose check passes every spec."""
 
-    def check(self, spec: AgentSpec) -> None:
-        """Pass."""
-        del spec
+    def __init__(self) -> None:
+        self.checked: list[tuple[str, tuple[Capability, ...]]] = []
+
+    def check(self, spec: AgentSpec, tools: Sequence[Capability]) -> None:
+        """Pass, noting the tools."""
+        self.checked.append((spec.name, tuple(tools)))
 
 
 def test_a_check_that_passes_lets_the_moot_run(hello: Path) -> None:
@@ -203,3 +210,23 @@ def test_a_check_that_passes_lets_the_moot_run(hello: Path) -> None:
         return agent_from(load(path).spec, using=Willing())
 
     assert participants_of(read_moot(hello), load=willing) == ["greeter", "skeptic", "bard"]
+
+
+def test_the_check_is_given_the_tools_the_moot_grants(hello: Path) -> None:
+    granted = parse_spec(
+        {
+            "name": "t",
+            "instructions": "x",
+            "capabilities": [{"MCP": {"id": "w", "url": "https://w"}}],
+        }
+    ).capabilities
+    spec = read_moot(hello)
+    first, *rest = spec.participants
+    spec = replace(spec, participants=(replace(first, tools=granted), *rest))
+    backend = Willing()
+
+    def willing(path: Path) -> Agent:
+        return agent_from(load(path).spec, using=backend)
+
+    participants_of(spec, load=willing)
+    assert backend.checked == [("greeter", tuple(granted)), ("skeptic", ()), ("bard", ())]

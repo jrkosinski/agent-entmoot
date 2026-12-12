@@ -197,9 +197,11 @@ def run(
 def check_seats(seats: Sequence[Seat]) -> None:
     """Ask each seat's backend whether it can run the seat's agent; raise naming every refusal.
 
-    It's the backend the seat will run on, whatever loaded it. A check refuses what the backend's
-    run would on the spec alone: a pod that isn't there, a Claude Code that can't be found. Tools
-    the moot grants aren't checked until their turn, since agent-commons' check takes no tools.
+    It's the backend the seat will run on, whatever loaded it, given the tools the moot grants the
+    seat. A check refuses what the backend's run would with them: a pod that isn't there, a Claude
+    Code that can't be found, an MCP server that clashes with one of the agent's own. A tool the
+    backend can't offer passes, and is left out at the turn as it would be here: a pod brings its
+    own, and Claude Code takes MCP servers only.
     """
     refused = []
     for seat in seats:
@@ -207,7 +209,7 @@ def check_seats(seats: Sequence[Seat]) -> None:
         if not callable(check):
             continue
         try:
-            check(seat.agent.spec)
+            check(seat.agent.spec, seat.participant.tools)
         except (SpecError, BackendUnavailable) as error:
             said = str(error)
         except Exception as error:  # a plugin's, so anything it raises is its refusal
