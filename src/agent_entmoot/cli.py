@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -44,7 +43,7 @@ def _run(path: str, out: str | None, turns: int | None, pace: float | None, quie
     try:
         spec = read_moot(path)
         transcript = Transcript(Path(out) if out else Path(f"{spec.name}.jsonl"))
-        with exporting(os.environ) as tracer:
+        with exporting() as tracer:
             watch = None if quiet else _say
             outcome = run(spec, transcript, watch=watch, turns=turns, pace=pace, tracer=tracer)
     except CANNOT_RUN as error:

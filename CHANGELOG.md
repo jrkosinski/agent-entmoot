@@ -15,8 +15,8 @@ its GitHub release notes.
 - A `pydantic-ai` extra, for participants on agent-commons' pydantic-ai backend
 - The moot is an OpenTelemetry span and each turn a span inside it; the transcript's ids are the
   spans', and a participant speaks inside its turn's span, so a context pod joins the moot's trace
-- An `otel` extra: with it, `run` sends the spans to the collector `OTEL_EXPORTER_OTLP_ENDPOINT`
-  names
+- An `otel` extra: with it, the `agent-entmoot run` command sends the spans to the collector
+  `OTEL_EXPORTER_OTLP_ENDPOINT` names, over OTLP/HTTP, unless `OTEL_TRACES_EXPORTER` leaves OTLP out
 
 ### Changed
 

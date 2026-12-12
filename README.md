@@ -100,8 +100,10 @@ turn's span, so a backend that passes a trace on puts what it calls in the moot'
 pod's telemetry names the turn as its parent. A moot held inside a span of the caller's joins that
 span's trace.
 
-The ids are there with or without OpenTelemetry set up. With no SDK installed the moot makes up its
-own, and the transcript keeps them; with one, they're the real spans' ids.
+The ids are there with or without OpenTelemetry set up. Until a program sets up a provider, the
+moot makes up its own ids and the transcript keeps them; once one is set up, they're the real spans'.
+Installing the SDK isn't setting one up: a program that holds moots itself and wants real spans
+sets up its own provider, as the command below does for itself.
 
 To send the spans to a collector, install the `otel` extra and say where in the usual variables:
 
@@ -111,7 +113,9 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 agent-entmoot run moot.yaml
 ```
 
 The command sends over OTLP/HTTP, as service `agent-entmoot` unless `OTEL_SERVICE_NAME` says
-otherwise, and the SDK reads the other `OTEL_*` settings itself. It sets the program's provider, so
+otherwise, and the exporter reads the other `OTEL_EXPORTER_OTLP_*` settings itself. It sends nothing
+when `OTEL_TRACES_EXPORTER` leaves out `otlp`, and says so when the protocol asked for isn't
+`http/protobuf`. It sets the program's provider, so
 anything else that speaks OpenTelemetry in the run (the MCP library a pod is reached through, a
 pydantic-ai participant) is sent too. Under `opentelemetry-instrument`, or in a program that has set
 up its own provider, the command leaves that provider to do the sending.

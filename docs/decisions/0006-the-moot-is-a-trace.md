@@ -9,10 +9,10 @@ The transcript's trace and span ids are those spans'. A participant speaks insid
 a backend that passes a trace on (agent-commons' pod backend, decision 0008 there) puts what it
 calls in the moot's trace.
 
-The ids come first and sending them is extra. With no SDK installed the API makes no spans, and the
-moot makes up its own ids. Sending is the `otel` extra, the SDK and its OTLP/HTTP exporter, switched
-on by OTEL_EXPORTER_OTLP_ENDPOINT. The command sets it up; a program holding moots itself sets up
-its own.
+The ids come first and sending them is extra. Until a program sets up a provider the API makes no
+spans, and the moot makes up its own ids. Sending is the `otel` extra, the SDK and its OTLP/HTTP
+exporter, switched on by OTEL_EXPORTER_OTLP_ENDPOINT. The command sets up a provider for the
+program, once; a program holding moots itself sets up its own.
 
 ## Why
 
@@ -30,5 +30,6 @@ its own.
   Haiku, sent to a stand-in collector): the collector got the moot's span with both turns inside
   it, and the MCP library's spans for the pod's ask inside the pod's turn. The pod's own telemetry
   named that turn's span as its parent, and the transcript's ids matched the spans'
-- The made-up ids aren't sampled, so a collector set up later never sees them. They're for joining
-  a transcript to a pod's telemetry, which keeps them whatever the flag says
+- Made-up ids are sampled when the caller's span is, and carry its trace state, so a moot doesn't
+  cut a sampled trace short. Made up with no caller, they aren't sampled: they're for joining a
+  transcript to a pod's telemetry, which keeps them whatever the flag says

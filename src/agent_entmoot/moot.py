@@ -108,6 +108,7 @@ def _take(
         result = seat.agent.run(messages, seat.participant.tools)
     except Exception as error:  # a participant's failure is a fact of the conversation
         reason = f"{type(error).__name__}: {error}"
+        span.record_exception(error)
         span.set_status(Status(StatusCode.ERROR, reason))
         return _record(spec, turn, at, seat, span, text="", ok=False, error=reason)
     # Under the transcript's names for them, so the two read alike.
@@ -184,6 +185,11 @@ def run(
                 break
             if turn < most and wait > 0:
                 sleep(wait)
+        moot.set_attribute("agent_entmoot.turns", taken)
+        moot.set_attribute("agent_entmoot.failed", failed)
+        moot.set_attribute("agent_entmoot.stopped_by", stopped_by)
+        if stopped_by == "error":
+            moot.set_status(Status(StatusCode.ERROR, "stopped at a failed turn"))
     trace_id, _ = tracing.ids(moot)
     return Outcome(turns=taken, failed=failed, stopped_by=stopped_by, trace_id=trace_id)
 

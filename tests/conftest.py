@@ -33,3 +33,13 @@ def failing_loader(path: Path) -> Agent:
 @pytest.fixture
 def hello() -> Path:
     return HELLO
+
+
+@pytest.fixture(autouse=True)
+def _no_telemetry_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The shell's OpenTelemetry and proxy settings, set aside: the tests set their own."""
+    import os
+
+    for name in list(os.environ):
+        if name.startswith("OTEL_") or name.lower() in {"http_proxy", "https_proxy", "all_proxy"}:
+            monkeypatch.delenv(name)

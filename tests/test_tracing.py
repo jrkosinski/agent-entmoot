@@ -15,7 +15,14 @@ from opentelemetry import trace
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry.trace import NonRecordingSpan, SpanContext, StatusCode
+from opentelemetry.trace import (
+    NonRecordingSpan,
+    ProxyTracerProvider,
+    SpanContext,
+    StatusCode,
+    TraceFlags,
+    TraceState,
+)
 
 from agent_entmoot import Transcript, read_moot, run
 from agent_entmoot.cli import main
@@ -141,34 +148,128 @@ def test_a_failed_turns_span_says_why(
     turn = next(s for s in exporter.get_finished_spans() if s.name == "turn 1")
     assert turn.status.status_code is StatusCode.ERROR
     assert turn.status.description == "RuntimeError: greeter is out of order"
+    [event] = turn.events
+    assert event.name == "exception"
+    assert (event.attributes or {})["exception.type"] == "RuntimeError"
 
 
+def test_a_moot_stopped_by_a_failure_says_so(
+    hello: Path, tmp_path: Path, spans: tuple[trace.Tracer, InMemorySpanExporter]
+) -> None:
+    tracer, exporter = spans
+    run(read_moot(hello), Transcript(tmp_path / "t.jsonl"), load=failing_loader, tracer=tracer)
+    moot = next(s for s in exporter.get_finished_spans() if s.name == "moot hello")
+    assert moot.status.status_code is StatusCode.ERROR
+    attributes = moot.attributes or {}
+    assert attributes["agent_entmoot.stopped_by"] == "error"
+    assert (attributes["agent_entmoot.turns"], attributes["agent_entmoot.failed"]) == (1, 1)
+
+
+def test_a_moot_that_ends_well_says_how(
+    hello: Path, tmp_path: Path, spans: tuple[trace.Tracer, InMemorySpanExporter]
+) -> None:
+    tracer, exporter = spans
+    run(read_moot(hello), Transcript(tmp_path / "t.jsonl"), turns=2, tracer=tracer)
+    moot = next(s for s in exporter.get_finished_spans() if s.name == "moot hello")
+    assert moot.status.status_code is StatusCode.UNSET
+    assert (moot.attributes or {})["agent_entmoot.stopped_by"] == "turns"
+
+
+def test_a_moot_inside_a_sampled_span_keeps_it_sampled(hello: Path, tmp_path: Path) -> None:
+    caller = SpanContext(
+        CALLER.trace_id,
+        CALLER.span_id,
+        is_remote=True,
+        trace_flags=TraceFlags(TraceFlags.SAMPLED),
+        trace_state=TraceState([("vendor", "kept")]),
+    )
+    backend = Watching()
+    with trace.use_span(NonRecordingSpan(caller)):
+        run(read_moot(hello), Transcript(tmp_path / "t.jsonl"), load=_watched(backend), turns=2)
+    assert all(s.trace_flags.sampled for s in backend.spans)
+    assert all(s.trace_state == caller.trace_state for s in backend.spans)
+
+
+@pytest.fixture
+def program(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[TracerProvider]]:
+    """The program's provider, as the command sets it: held here, not for the whole test run."""
+    set_: list[TracerProvider] = []
+    monkeypatch.setattr(trace, "set_tracer_provider", set_.append)
+    monkeypatch.setattr(
+        trace, "get_tracer_provider", lambda: set_[-1] if set_ else ProxyTracerProvider()
+    )
+    yield set_
+    for provider in set_:
+        provider.shutdown()
+
+
+ENDPOINT = "OTEL_EXPORTER_OTLP_ENDPOINT"
+
+
+@pytest.mark.usefixtures("program")
 def test_nothing_is_sent_without_an_endpoint() -> None:
-    with exporting({}) as tracer:
+    with exporting() as tracer:
         assert tracer is None
 
 
-def test_nothing_is_sent_when_the_sdk_is_switched_off() -> None:
-    environ = {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1", "OTEL_SDK_DISABLED": "true"}
-    with exporting(environ) as tracer:
+@pytest.mark.usefixtures("program")
+@pytest.mark.parametrize(
+    "setting",
+    [
+        ("OTEL_SDK_DISABLED", "true"),
+        ("OTEL_TRACES_EXPORTER", "none"),
+        ("OTEL_TRACES_EXPORTER", "console"),
+    ],
+)
+def test_nothing_is_sent_when_the_settings_say_not_to(
+    monkeypatch: pytest.MonkeyPatch, setting: tuple[str, str]
+) -> None:
+    monkeypatch.setenv(ENDPOINT, "http://127.0.0.1:1")
+    monkeypatch.setenv(*setting)
+    with exporting() as tracer:
         assert tracer is None
+
+
+def test_otlp_among_the_exporters_is_sent(
+    monkeypatch: pytest.MonkeyPatch, program: list[TracerProvider]
+) -> None:
+    monkeypatch.setenv(ENDPOINT, "http://127.0.0.1:1")
+    monkeypatch.setenv("OTEL_TRACES_EXPORTER", "console, otlp")
+    with exporting() as tracer:
+        assert tracer is not None
+    assert len(program) == 1
+
+
+@pytest.mark.usefixtures("program")
+@pytest.mark.parametrize(
+    "name", ["OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL"]
+)
+def test_a_protocol_it_does_not_speak_is_named(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    monkeypatch.setenv(ENDPOINT, "http://127.0.0.1:4317")
+    monkeypatch.setenv(name, "grpc")
+    with exporting() as tracer:
+        assert tracer is None
+    assert f"{name} is grpc" in capsys.readouterr().err
 
 
 def test_a_provider_already_set_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     provider = TracerProvider()
     monkeypatch.setattr(trace, "get_tracer_provider", lambda: provider)
-    with exporting({"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1"}) as tracer:
+    monkeypatch.setenv(ENDPOINT, "http://127.0.0.1:1")
+    with exporting() as tracer:
         assert tracer is None
     provider.shutdown()
 
 
+@pytest.mark.usefixtures("program")
 def test_without_the_extra_it_says_which(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setitem(sys.modules, "opentelemetry.exporter.otlp.proto.http.trace_exporter", None)
-    with exporting(
-        {"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://127.0.0.1:1/v1/traces"}
-    ) as tracer:
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:1/v1/traces")
+    with exporting() as tracer:
         assert tracer is None
     assert "pip install 'agent-entmoot[otel]'" in capsys.readouterr().err
 
@@ -189,33 +290,60 @@ class _Collector(BaseHTTPRequestHandler):
         del args
 
 
+@pytest.fixture
+def collector(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[tuple[str, bytes]]]:
+    """A stand-in collector on localhost, named as the endpoint."""
+    _Collector.received.clear()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Collector)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv(ENDPOINT, f"http://127.0.0.1:{server.server_port}")
+    yield _Collector.received
+    server.shutdown()
+    server.server_close()
+
+
+def _traces(received: list[tuple[str, bytes]]) -> bytes:
+    return b"".join(body for path, body in received if path == "/v1/traces")
+
+
 @pytest.mark.enable_socket
 @pytest.mark.allow_hosts(["127.0.0.1"])
 @pytest.mark.parametrize(("given", "service"), [(None, b"agent-entmoot"), ("moots", b"moots")])
 def test_the_command_sends_the_moots_spans_where_the_environment_says(
-    hello: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given: str | None, service: bytes
+    hello: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    program: list[TracerProvider],
+    collector: list[tuple[str, bytes]],
+    given: str | None,
+    service: bytes,
 ) -> None:
-    _Collector.received.clear()
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _Collector)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    set_globally: list[object] = []
-    monkeypatch.setattr(trace, "set_tracer_provider", set_globally.append)
-    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", f"http://127.0.0.1:{server.server_port}")
-    monkeypatch.delenv("OTEL_RESOURCE_ATTRIBUTES", raising=False)
-    if given is None:
-        monkeypatch.delenv("OTEL_SERVICE_NAME", raising=False)
-    else:
+    if given is not None:
         monkeypatch.setenv("OTEL_SERVICE_NAME", given)
     out = tmp_path / "t.jsonl"
-    try:
-        assert main(["run", str(hello), "--transcript", str(out), "--turns", "2", "--quiet"]) == 0
-    finally:
-        server.shutdown()
-        server.server_close()
-    assert len(set_globally) == 1  # so whatever else in the program speaks OpenTelemetry joins
-    sent = b"".join(body for path, body in _Collector.received if path == "/v1/traces")
+    assert main(["run", str(hello), "--transcript", str(out), "--turns", "2", "--quiet"]) == 0
+    assert len(program) == 1  # so whatever else in the program speaks OpenTelemetry joins
+    sent = _traces(collector)
     records = list(Transcript(out))
     assert bytes.fromhex(records[0].trace_id) in sent
     assert all(bytes.fromhex(r.span_id) in sent for r in records)
     assert service in sent  # the environment's name for the service, else agent-entmoot
     assert (b"agent-entmoot" in sent) == (given is None)
+
+
+@pytest.mark.enable_socket
+@pytest.mark.allow_hosts(["127.0.0.1"])
+def test_every_run_in_the_program_is_sent(
+    hello: Path,
+    tmp_path: Path,
+    program: list[TracerProvider],
+    collector: list[tuple[str, bytes]],
+) -> None:
+    for name in ("a", "b"):
+        out = str(tmp_path / f"{name}.jsonl")
+        assert main(["run", str(hello), "--transcript", out, "--turns", "1", "--quiet"]) == 0
+    assert len(program) == 1
+    sent = _traces(collector)
+    for name in ("a", "b"):
+        [record] = Transcript(tmp_path / f"{name}.jsonl")
+        assert bytes.fromhex(record.span_id) in sent
