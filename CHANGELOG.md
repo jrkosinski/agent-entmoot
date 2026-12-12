@@ -20,10 +20,10 @@ its GitHub release notes.
 
 ### Changed
 
-- agentcommons is pinned at the commit where a pod's turn joins the current span, with the `pod`
-  extra
-- `check`, and `run` before its first turn, ask each participant's backend whether it can run, and
-  name every participant that can't
+- agentcommons is pinned at the commit where a backend's check takes the turn's tools, with the
+  `pod` extra
+- `check`, and `run` before its first turn, ask each participant's backend whether it can run with
+  the tools the moot grants it, and name every participant that can't
 - The render quotes each turn's text
 
 ### Fixed

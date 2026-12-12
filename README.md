@@ -40,10 +40,10 @@ agent-entmoot run examples/three-voices/moot.yaml
 agent-entmoot render three-voices.jsonl -o three-voices.md
 ```
 
-`check` loads every participant's agent and runs its backend's own check, so a pod that isn't there
-or a Claude Code that can't be found shows before anything is spent; `run` does the same before its
-first turn, and names every participant that can't run. Tools a moot grants a participant aren't
-checked until its turn. Participants on pydantic-ai need `pip install 'agent-entmoot[pydantic-ai]'`;
+`check` loads every participant's agent and runs its backend's own check, with the tools the moot
+grants it, so a pod that isn't there, a Claude Code that can't be found or a granted MCP server that
+clashes with one of the agent's own shows before anything is spent; `run` does the same before its
+first turn, and names every participant that can't run. Participants on pydantic-ai need `pip install 'agent-entmoot[pydantic-ai]'`;
 the other backends come with the package.
 
 A participant the moot renames (`name:`) takes that name in the conversation, so its backend knows
