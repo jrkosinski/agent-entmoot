@@ -90,14 +90,37 @@ outcome = run(read_moot("examples/hello/moot.yaml"), Transcript(Path("hello.json
 outcome.turns, outcome.stopped_by  # 7, "phrase"
 ```
 
-`run` takes `sleep`, `now` and `load` for tests, `watch` for a callback on each turn, and `turns`
-and `pace` to override the spec.
+`run` takes `sleep`, `now` and `load` for tests, `watch` for a callback on each turn, `turns`
+and `pace` to override the spec, and `tracer` for the spans.
+
+## The Trace
+
+The moot is an OpenTelemetry span, and each turn a span inside it. A participant speaks inside its
+turn's span, so a backend that passes a trace on puts what it calls in the moot's trace: a context
+pod's telemetry names the turn as its parent. A moot held inside a span of the caller's joins that
+span's trace.
+
+The ids are there with or without OpenTelemetry set up. With no SDK installed the moot makes up its
+own, and the transcript keeps them; with one, they're the real spans' ids.
+
+To send the spans to a collector, install the `otel` extra and say where in the usual variables:
+
+```sh
+pip install 'agent-entmoot[otel]'
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 agent-entmoot run moot.yaml
+```
+
+The command sends over OTLP/HTTP, as service `agent-entmoot` unless `OTEL_SERVICE_NAME` says
+otherwise, and the SDK reads the other `OTEL_*` settings itself. It sets the program's provider, so
+anything else that speaks OpenTelemetry in the run (the MCP library a pod is reached through, a
+pydantic-ai participant) is sent too. Under `opentelemetry-instrument`, or in a program that has set
+up its own provider, the command leaves that provider to do the sending.
 
 ## The Transcript
 
 One JSON object a line, one line a turn: the moot, the turn number, the time, the speaker, the text,
-the actions taken (tool, input, output), the model, the tokens, and a trace id for the run with a
-span id for the turn. The trace fields use OpenTelemetry's names (`trace.id`, `span.id`,
+the actions taken (tool, input, output), the model, the tokens, and the moot's trace id with the
+turn's span id. The trace fields use OpenTelemetry's names (`trace.id`, `span.id`,
 `gen_ai.usage.input_tokens`), the same ones context pods write to their telemetry, so a reader can
 join the two by trace id. Unlike telemetry, the transcript holds the text; that's its purpose.
 

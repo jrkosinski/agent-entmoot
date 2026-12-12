@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -11,6 +12,7 @@ from agent_commons import BackendUnavailable, SpecError, UnknownBackend
 
 from .moot import participants_of, run
 from .spec import MootSpecError, read_moot
+from .tracing import exporting
 from .transcript import Record, Transcript, render
 
 CANNOT_RUN = (MootSpecError, SpecError, UnknownBackend, BackendUnavailable, ValueError, OSError)
@@ -42,7 +44,9 @@ def _run(path: str, out: str | None, turns: int | None, pace: float | None, quie
     try:
         spec = read_moot(path)
         transcript = Transcript(Path(out) if out else Path(f"{spec.name}.jsonl"))
-        outcome = run(spec, transcript, watch=None if quiet else _say, turns=turns, pace=pace)
+        with exporting(os.environ) as tracer:
+            watch = None if quiet else _say
+            outcome = run(spec, transcript, watch=watch, turns=turns, pace=pace, tracer=tracer)
     except CANNOT_RUN as error:
         print(f"{path}: {error}", file=sys.stderr)
         return 1

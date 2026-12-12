@@ -13,10 +13,15 @@ its GitHub release notes.
 - The render names each turn's model
 
 - A `pydantic-ai` extra, for participants on agent-commons' pydantic-ai backend
+- The moot is an OpenTelemetry span and each turn a span inside it; the transcript's ids are the
+  spans', and a participant speaks inside its turn's span, so a context pod joins the moot's trace
+- An `otel` extra: with it, `run` sends the spans to the collector `OTEL_EXPORTER_OTLP_ENDPOINT`
+  names
 
 ### Changed
 
-- agentcommons is pinned at the commit with its `claude` and `pod` backends, with the `pod` extra
+- agentcommons is pinned at the commit where a pod's turn joins the current span, with the `pod`
+  extra
 - `check`, and `run` before its first turn, ask each participant's backend whether it can run, and
   name every participant that can't
 - The render quotes each turn's text
