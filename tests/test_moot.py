@@ -186,6 +186,13 @@ def test_a_moot_with_no_one_left_stops(hello: Path, tmp_path: Path) -> None:
     assert outcome.unseated == ("greeter", "skeptic", "bard")
 
 
+def test_only_a_failed_turn_costs_a_seat(hello: Path, tmp_path: Path) -> None:
+    spec = _continuing(hello, 0)  # past parse_moot, which refuses it
+    outcome = run(spec, Transcript(tmp_path / "t.jsonl"))
+    assert outcome.unseated == ()
+    assert outcome.stopped_by == "phrase"
+
+
 def test_participants_need_distinct_names(hello: Path) -> None:
     spec = read_moot(hello)
     first = spec.participants[0]

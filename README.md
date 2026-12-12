@@ -72,7 +72,7 @@ stop:
   turns: 9                        # at most
   phrase: Goodbye                 # also once a turn contains this
 on_error: continue                # skip a failed turn; stop, the default, ends the moot there
-failures_in_a_row: 3              # under continue, the turns a participant can fail running
+failures_in_a_row: 3              # under continue, a participant failing this many running is out
 ```
 
 An unknown key is refused. `agent-entmoot check moot.yaml` loads every participant and says whether

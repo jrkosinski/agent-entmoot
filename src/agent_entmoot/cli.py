@@ -9,7 +9,7 @@ from pathlib import Path
 
 from agent_commons import BackendUnavailable, SpecError, UnknownBackend
 
-from .moot import participants_of, run
+from .moot import Outcome, participants_of, run
 from .spec import MootSpecError, read_moot
 from .tracing import exporting
 from .transcript import Record, Transcript, render
@@ -51,12 +51,21 @@ def _run(path: str, out: str | None, turns: int | None, pace: float | None, quie
     except CANNOT_RUN as error:
         print(f"{path}: {error}", file=sys.stderr)
         return 1
-    print(
-        f"{outcome.turns} turns, {outcome.failed} failed, stopped by {outcome.stopped_by}; "
-        f"transcript {transcript.path}",
-        file=sys.stderr,
-    )
+    print(_summary(outcome, transcript.path), file=sys.stderr)
     return 0
+
+
+def _summary(outcome: Outcome, transcript: Path) -> str:
+    """The run's closing line: how many turns, how many failed, who lost a seat, why it stopped."""
+    lost = ""
+    if outcome.unseated:
+        names = outcome.unseated
+        who = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+        lost = f", {who} lost {'its seat' if len(names) == 1 else 'their seats'}"
+    return (
+        f"{outcome.turns} turns, {outcome.failed} failed{lost}, stopped by {outcome.stopped_by}; "
+        f"transcript {transcript}"
+    )
 
 
 def _render(path: str, out: str | None) -> int:

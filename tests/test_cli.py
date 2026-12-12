@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -142,6 +143,19 @@ def test_a_failed_turn_is_printed_with_its_error(capsys: pytest.CaptureFixture[s
         )
     )
     assert capsys.readouterr().out == "[4] archivist failed, and loses its seat: E\n"
+
+
+def test_the_closing_line_names_who_lost_their_seats() -> None:
+    from agent_entmoot.cli import _summary
+    from agent_entmoot.moot import Outcome
+
+    outcome = Outcome(turns=9, failed=4, stopped_by="turns", trace_id="t", unseated=("a", "b"))
+    assert _summary(outcome, Path("t.jsonl")) == (
+        "9 turns, 4 failed, a and b lost their seats, stopped by turns; transcript t.jsonl"
+    )
+    one = replace(outcome, unseated=("a",))
+    assert "4 failed, a lost its seat, stopped" in _summary(one, Path("t.jsonl"))
+    assert "4 failed, stopped" in _summary(replace(outcome, unseated=()), Path("t.jsonl"))
 
 
 def test_render_of_a_transcript_that_is_not_there(

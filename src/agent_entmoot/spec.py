@@ -35,7 +35,7 @@ from agent_commons import Capability, SpecError, parse_spec
 DEFAULT_HOST = "host"
 ORDERS = ("round-robin",)
 ON_ERROR = ("stop", "continue")
-DEFAULT_FAILURES_IN_A_ROW = 3  # Gastown leaves an agent alone after three failed dispatches
+DEFAULT_FAILURES_IN_A_ROW = 3  # Gastown blocks a worker respawned three times
 
 KNOWN_KEYS = frozenset(
     {"name", "opening", "host", "participants", "order", "pace", "stop", "on_error"}
@@ -78,8 +78,8 @@ class MootSpec:
     order: Literal["round-robin"] = "round-robin"
     pace: float = 0.0
     on_error: Literal["stop", "continue"] = "stop"
-    failures_in_a_row: int = DEFAULT_FAILURES_IN_A_ROW
     path: Path | None = None
+    failures_in_a_row: int = DEFAULT_FAILURES_IN_A_ROW
 
 
 def _mapping(value: object, what: str) -> Mapping[str, Any]:

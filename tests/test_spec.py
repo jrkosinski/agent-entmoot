@@ -103,6 +103,12 @@ def test_bad_moots_are_refused(data: object, message: str) -> None:
         parse_moot(data)
 
 
+def test_the_fields_keep_their_places() -> None:
+    parts, stop = (Participant(Path("a.yaml")),), Stop(turns=3)
+    spec = MootSpec("m", "Begin.", parts, stop, "host", "round-robin", 0.0, "continue", Path("m"))
+    assert spec.path == Path("m")
+
+
 def test_read_moot_resolves_paths_and_names_the_file(hello: Path, tmp_path: Path) -> None:
     spec = read_moot(hello)
     assert spec.name == "hello"

@@ -177,7 +177,8 @@ def run(
             with trace.use_span(span, end_on_exit=True):
                 record = _take(spec, turn, at, seat, messages, span)
                 in_a_row[seat.name] = 0 if record.ok else in_a_row[seat.name] + 1
-                if spec.on_error == "continue" and in_a_row[seat.name] >= spec.failures_in_a_row:
+                cap = spec.failures_in_a_row
+                if spec.on_error == "continue" and not record.ok and in_a_row[seat.name] >= cap:
                     record = replace(record, unseated=True)
                     span.set_attribute("agent_entmoot.unseated", True)
             if record.ok:

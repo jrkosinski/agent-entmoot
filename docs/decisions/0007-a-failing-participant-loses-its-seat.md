@@ -15,9 +15,9 @@ first failure ends the moot, so the key is refused there.
   one of its turns was a failed line in the transcript
 - `continue` says the conversation matters more than any one voice in it. Stopping the moot at the
   cap would undo that; leaving the failing one out keeps it
-- Gastown caps the same loop the same way: an agent whose dispatch fails three times running is left
-  alone, and the rest carry on (`Gastown Read.md` in the project's notes, pc-12y). Three is the
-  default here too
+- Gastown caps the same loop: a worker respawned three times is blocked and escalated, and the
+  rest carry on; a piece of work whose dispatch fails three times running is left alone
+  (`Gastown Read.md` in the project's notes, pc-12y). Three is the default here too
 
 ## Consequences
 
