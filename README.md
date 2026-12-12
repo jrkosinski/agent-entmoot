@@ -71,7 +71,8 @@ pace: 2                           # seconds between turns
 stop:
   turns: 9                        # at most
   phrase: Goodbye                 # also once a turn contains this
-on_error: stop                    # or continue, skipping the failed turn
+on_error: continue                # skip a failed turn; stop, the default, ends the moot there
+failures_in_a_row: 3              # under continue, the turns a participant can fail running
 ```
 
 An unknown key is refused. `agent-entmoot check moot.yaml` loads every participant and says whether
@@ -82,8 +83,10 @@ the moot can run.
 Each turn, the next participant gets the whole conversation so far as messages (the host's opening
 first, then every turn by speaker name) and its tools, and answers. The answer is written to the
 transcript and added to the conversation; then the scheduler waits the pace. A participant that
-raises is written as a failed turn, and the moot stops or goes on as `on_error` says. The run ends
-at the turn limit, at the phrase, or at that failure.
+raises is written as a failed turn, and the moot stops or goes on as `on_error` says. Going on, a
+participant whose turns fail `failures_in_a_row` times running loses its seat: the turn that cost it
+says so in the transcript, and the others go on in the same order. The run ends at the turn limit,
+at the phrase, at a failure under `stop`, or when no one is left.
 
 ```python
 from pathlib import Path

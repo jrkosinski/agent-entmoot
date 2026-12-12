@@ -28,6 +28,7 @@ class Record:
     text: str
     ok: bool = True
     error: str | None = None
+    unseated: bool = False  # a failed turn that cost the speaker its seat
     actions: tuple[dict[str, Any], ...] = ()
     model: str | None = None
     input_tokens: int = 0
@@ -102,6 +103,8 @@ def render(records: Iterable[Record]) -> str:
         out.append("")
         if not t.ok:
             out.append(f"Failed: {t.error}")
+            if t.unseated:
+                out.extend(["", f"{t.speaker} loses its seat: its turns keep failing."])
         else:  # quoted, so no line of a reply can pass for a turn's heading or the tally's rule
             out.extend(f"> {line}".rstrip() for line in t.text.splitlines() or [""])
         for action in t.actions:

@@ -9,6 +9,9 @@ its GitHub release notes.
 
 ### Added
 
+- `failures_in_a_row`: under `on_error: continue`, a participant whose turns fail that many times
+  running loses its seat, and the transcript, the turn's span and the outcome say so. With no one
+  left the moot stops, `stopped_by: failures`. Left out, it takes the spec module's default
 - An example moot, `three-voices`: two agents on headless Claude Code and one context pod, ten turns
 - The render names each turn's model
 

@@ -35,6 +35,8 @@ def _check(path: str) -> int:
 def _say(record: Record) -> None:
     if record.ok:
         print(f"[{record.turn}] {record.speaker}: {record.text}")
+    elif record.unseated:
+        print(f"[{record.turn}] {record.speaker} failed, and loses its seat: {record.error}")
     else:
         print(f"[{record.turn}] {record.speaker} failed: {record.error}")
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import threading
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -151,6 +152,22 @@ def test_a_failed_turns_span_says_why(
     [event] = turn.events
     assert event.name == "exception"
     assert (event.attributes or {})["exception.type"] == "RuntimeError"
+
+
+def test_a_turn_that_costs_a_seat_says_so(
+    hello: Path, tmp_path: Path, spans: tuple[trace.Tracer, InMemorySpanExporter]
+) -> None:
+    tracer, exporter = spans
+    spec = replace(read_moot(hello), on_error="continue", failures_in_a_row=1)
+    run(spec, Transcript(tmp_path / "t.jsonl"), load=failing_loader, tracer=tracer)
+    finished = exporter.get_finished_spans()
+    turn = next(s for s in finished if s.name == "turn 1")
+    assert dict(turn.attributes or {})["agent_entmoot.unseated"] is True
+    moot = next(s for s in finished if s.name == "moot hello")
+    assert moot.status.status_code is StatusCode.ERROR
+    assert moot.status.description == "stopped with every seat lost"
+    assert dict(moot.attributes or {})["agent_entmoot.stopped_by"] == "failures"
+    assert dict(moot.attributes or {})["agent_entmoot.unseated"] == ("greeter", "skeptic", "bard")
 
 
 def test_a_moot_stopped_by_a_failure_says_so(

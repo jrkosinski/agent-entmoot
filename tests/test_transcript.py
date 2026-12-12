@@ -62,6 +62,15 @@ def test_render_shows_turns_actions_failures_and_the_tally() -> None:
     assert text.endswith("---\n\n2 turns, 1 failed, 15 tokens.\n")
 
 
+def test_render_says_when_a_failed_turn_costs_a_seat() -> None:
+    record = Record(**{**FAILED.__dict__, "unseated": True})
+    assert (
+        "Failed: RuntimeError: b is out\n\nb loses its seat: its turns keep failing.\n"
+        in render([record])
+    )
+    assert Record.from_json(record.to_json()) == record
+
+
 def test_render_marks_a_failed_action() -> None:
     record = Record(**{**TURN.__dict__, "actions": ({"tool": "x", "ok": False},)})
     assert "- Action `x` (failed): null → null" in render([record])

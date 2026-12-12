@@ -8,7 +8,10 @@ import pytest
 from agent_commons import Capability
 
 from agent_entmoot import MootSpec, MootSpecError, Participant, Stop, parse_moot, read_moot
+from agent_entmoot.spec import DEFAULT_FAILURES_IN_A_ROW
 from conftest import EXAMPLES
+
+WHOLE = "'failures_in_a_row' must be a whole number, one or more"
 
 MINIMAL = {
     "name": "m",
@@ -30,6 +33,7 @@ def test_minimal_moot_gets_the_defaults() -> None:
     assert spec.order == "round-robin"
     assert spec.pace == 0.0
     assert spec.on_error == "stop"
+    assert spec.failures_in_a_row == DEFAULT_FAILURES_IN_A_ROW
 
 
 def test_full_moot_is_read(tmp_path: Path) -> None:
@@ -44,6 +48,7 @@ def test_full_moot_is_read(tmp_path: Path) -> None:
             "pace": 2,
             "stop": {"turns": 9, "phrase": "Goodbye"},
             "on_error": "continue",
+            "failures_in_a_row": 2,
         },
         path=tmp_path / "moot.yaml",
     )
@@ -55,6 +60,7 @@ def test_full_moot_is_read(tmp_path: Path) -> None:
     assert spec.pace == 2.0
     assert spec.stop == Stop(turns=9, phrase="Goodbye")
     assert spec.on_error == "continue"
+    assert spec.failures_in_a_row == 2
     assert spec.path == tmp_path / "moot.yaml"
 
 
@@ -81,6 +87,15 @@ def test_full_moot_is_read(tmp_path: Path) -> None:
         ({**MINIMAL, "stop": {"turns": 2, "phrase": ""}}, "'stop' needs 'phrase'"),
         ({**MINIMAL, "order": "free"}, "'order' must be one of round-robin"),
         ({**MINIMAL, "on_error": "retry"}, "'on_error' must be one of stop, continue"),
+        *(
+            ({**MINIMAL, "on_error": "continue", "failures_in_a_row": bad}, WHOLE)
+            for bad in (0, -1, True, "3", 2.5)
+        ),
+        ({**MINIMAL, "failures_in_a_row": 2}, "'failures_in_a_row' is for on_error: continue"),
+        (
+            {**MINIMAL, "on_error": "stop", "failures_in_a_row": 2},
+            "'failures_in_a_row' is for on_error: continue",
+        ),
     ],
 )
 def test_bad_moots_are_refused(data: object, message: str) -> None:
