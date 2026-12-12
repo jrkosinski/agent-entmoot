@@ -7,8 +7,8 @@
       - agent: agents/greeter.yaml  # an agent-commons spec, relative to this file
       - agent: agents/poet.yaml
         name: bard                  # how the transcript names them; the agent's name when left out
-        tools:                      # granted for the conversation, as agent-commons writes them
-          - MCP: {command: pod-server, args: [../pods/shop-data], id: shop-data}
+        tools:                      # granted for the conversation, as agent-commons writes them,
+          - MCP: {command: pod-server, args: [../pods/shop-data], id: shop-data}  # ./ from here
     order: round-robin              # the only order so far
     pace: 2                         # seconds between turns; 0 when left out
     stop:
@@ -22,8 +22,9 @@ An unknown key is refused.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal
 
 import yaml
@@ -95,7 +96,25 @@ def _text(mapping: Mapping[str, Any], key: str, what: str, default: str | None =
     return value
 
 
-def _tools(value: object, what: str) -> tuple[Capability, ...]:
+def _from_moot(path: object, folder: Path | None) -> object:
+    """A path beginning ./ or ../ is relative to the moot file, as a spec's are to the spec."""
+    if folder is None or not isinstance(path, str) or not path.startswith(("./", "../")):
+        return path
+    return str((folder / path).resolve())
+
+
+def _granted(capability: Capability, folder: Path | None) -> Capability:
+    """An MCP server started here, with its command and args relative to the moot file."""
+    settings = dict(capability.settings)
+    if capability.kind != "MCP" or "command" not in settings:
+        return capability
+    settings["command"] = _from_moot(settings["command"], folder)
+    if isinstance(settings.get("args"), list):
+        settings["args"] = [_from_moot(arg, folder) for arg in settings["args"]]
+    return replace(capability, settings=MappingProxyType(settings))
+
+
+def _tools(value: object, what: str, folder: Path | None) -> tuple[Capability, ...]:
     if value is None:
         return ()
     if not isinstance(value, list):
@@ -104,7 +123,7 @@ def _tools(value: object, what: str) -> tuple[Capability, ...]:
         probe = parse_spec({"name": "p", "instructions": "p", "capabilities": value})
     except SpecError as error:
         raise MootSpecError(f"{what}.tools: {error}") from error
-    return probe.capabilities
+    return tuple(_granted(c, folder) for c in probe.capabilities)
 
 
 def _participant(item: object, position: int, folder: Path | None) -> Participant:
@@ -117,7 +136,7 @@ def _participant(item: object, position: int, folder: Path | None) -> Participan
     name = mapping.get("name")
     if name is not None:
         name = _text(mapping, "name", what)
-    return Participant(agent=agent, name=name, tools=_tools(mapping.get("tools"), what))
+    return Participant(agent=agent, name=name, tools=_tools(mapping.get("tools"), what, folder))
 
 
 def _stop(value: object) -> Stop:

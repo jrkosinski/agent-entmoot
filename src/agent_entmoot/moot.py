@@ -199,7 +199,9 @@ def check_seats(seats: Sequence[Seat]) -> None:
 
     It's the backend the seat will run on, whatever loaded it, given the tools the moot grants the
     seat. A check refuses what the backend's run would with them: a pod that isn't there, a Claude
-    Code that can't be found, an MCP server that clashes with one of the agent's own.
+    Code that can't be found, an MCP server that clashes with one of the agent's own. A tool the
+    backend can't offer passes, and is left out at the turn as it would be here: a pod brings its
+    own, and Claude Code takes MCP servers only.
     """
     refused = []
     for seat in seats:

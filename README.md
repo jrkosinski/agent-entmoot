@@ -43,8 +43,11 @@ agent-entmoot render three-voices.jsonl -o three-voices.md
 `check` loads every participant's agent and runs its backend's own check, with the tools the moot
 grants it, so a pod that isn't there, a Claude Code that can't be found or a granted MCP server that
 clashes with one of the agent's own shows before anything is spent; `run` does the same before its
-first turn, and names every participant that can't run. Participants on pydantic-ai need `pip install 'agent-entmoot[pydantic-ai]'`;
-the other backends come with the package.
+first turn, and names every participant that can't run. A granted tool the participant's backend
+can't offer is left out, not refused: a pod brings its own, and Claude Code takes MCP servers only.
+A granted server's `command` and `args` beginning `./` or `../` are relative to the moot file.
+Participants on pydantic-ai need `pip install 'agent-entmoot[pydantic-ai]'`; the other backends
+come with the package.
 
 A participant the moot renames (`name:`) takes that name in the conversation, so its backend knows
 which messages were its own.
@@ -101,9 +104,9 @@ pod's telemetry names the turn as its parent. A moot held inside a span of the c
 span's trace.
 
 The ids are there with or without OpenTelemetry set up. Until a program sets up a provider, the
-moot makes up its own ids and the transcript keeps them; once one is set up, they're the real spans'.
-Installing the SDK isn't setting one up: a program that holds moots itself and wants real spans
-sets up its own provider, as the command below does for itself.
+moot makes up its own ids and the transcript keeps them; once one is set up, they're the real
+spans'. Installing the SDK isn't setting one up: a program that holds moots itself and wants real
+spans sets up its own provider, as the command below does for itself.
 
 To send the spans to a collector, install the `otel` extra and say where in the usual variables:
 

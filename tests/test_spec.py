@@ -110,3 +110,34 @@ def test_the_three_voices_example_reads() -> None:
     assert moot.stop.turns == 10
     backends = [read_spec(p.agent).backend for p in moot.participants]
     assert backends == ["claude", "claude", "pod"]
+
+
+def test_relative_paths_in_granted_tools_are_the_moots(tmp_path: Path) -> None:
+    folder = tmp_path / "moots"
+    folder.mkdir()
+    moot = folder / "moot.yaml"
+    moot.write_text(
+        "name: m\nopening: x\nstop: {turns: 1}\nparticipants:\n"
+        "  - agent: agents/a.yaml\n"
+        "    tools:\n"
+        "      - MCP: {id: s, command: ./bin/server, args: [../pods/shop, --flag, plain/path]}\n"
+        "      - MCP: {id: h, url: 'https://h.invalid/mcp'}\n"
+        "      - MCP: {id: p, command: pod-server}\n",
+        encoding="utf-8",
+    )
+    stdio, http, plain = read_moot(moot).participants[0].tools
+    assert stdio.settings["command"] == str(folder / "bin" / "server")
+    assert stdio.settings["args"] == [str(tmp_path / "pods" / "shop"), "--flag", "plain/path"]
+    assert stdio.settings["id"] == "s"
+    assert dict(http.settings) == {"id": "h", "url": "https://h.invalid/mcp"}
+    assert plain.settings["command"] == "pod-server"  # found on the PATH, as written
+
+
+def test_granted_tools_with_no_moot_file_stay_as_written() -> None:
+    data = {
+        **MINIMAL,
+        "participants": [
+            {"agent": "a.yaml", "tools": [{"MCP": {"id": "s", "command": "./server"}}]}
+        ],
+    }
+    assert parse_moot(data).participants[0].tools[0].settings["command"] == "./server"

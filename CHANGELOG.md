@@ -23,11 +23,15 @@ its GitHub release notes.
 - agentcommons is pinned at the commit where a backend's check takes the turn's tools, with the
   `pod` extra
 - `check`, and `run` before its first turn, ask each participant's backend whether it can run with
-  the tools the moot grants it, and name every participant that can't
+  the tools the moot grants it, and name every participant that can't. With agentcommons at
+  d7730c9 the checks are stricter: a pydantic-ai participant whose provider has no key set, a Claude
+  Code that can't be confined and a scripted agent with no lines are refused there, before a turn
 - The render quotes each turn's text
 
 ### Fixed
 
+- A granted MCP server's `command` and `args` beginning `./` or `../` are relative to the moot
+  file; before, each backend read them from somewhere else
 - A participant renamed in the moot takes that name in the conversation; before, its backend
   didn't know its own messages, and a scripted one repeated itself
 - `render` of a transcript that isn't there is an error, not an empty document

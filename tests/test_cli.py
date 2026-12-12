@@ -27,6 +27,25 @@ def test_check_reports_a_moot_that_cannot_run(
     assert "missing.yaml" in capsys.readouterr().err
 
 
+def test_check_refuses_a_granted_server_that_clashes_with_the_agents_own(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "builder.yaml").write_text(
+        "name: builder\nbackend: claude\ninstructions: Build.\n"
+        "capabilities: [{MCP: {id: w, url: 'https://own.invalid/mcp'}}]\n",
+        encoding="utf-8",
+    )
+    moot = tmp_path / "moot.yaml"
+    moot.write_text(
+        "name: m\nopening: x\nstop: {turns: 1}\nparticipants:\n"
+        "  - agent: builder.yaml\n"
+        "    tools: [{MCP: {id: w, url: 'https://granted.invalid/mcp'}}]\n",
+        encoding="utf-8",
+    )
+    assert main(["check", str(moot)]) == 1  # the spec is checked before Claude Code is looked for
+    assert "builder: two MCP servers named 'w'" in capsys.readouterr().err
+
+
 def test_run_prints_turns_and_writes_the_transcript(
     hello: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
