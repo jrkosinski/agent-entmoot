@@ -3,6 +3,12 @@
 What building this uncovered and didn't settle, by date. An entry leaves once a decision record or
 a change answers it.
 
+## 2026-12-13
+
+- **A Claude Code turn is an empty span.** agent-commons' claude backend doesn't pass the trace on,
+  so nothing Claude Code does in a turn shows inside it. Claude Code has OpenTelemetry of its own;
+  whether it takes a parent span from its environment is untested
+
 ## 2026-12-12
 
 - **Main isn't protected.** The rules in `CONTRIBUTING.md` are held by review until branch

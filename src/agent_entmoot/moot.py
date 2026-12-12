@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import secrets
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
@@ -12,9 +11,12 @@ from typing import Literal
 
 from agent_commons import Agent, BackendUnavailable, Message, SpecError, agent_from
 from agent_commons import load as load_agent
+from opentelemetry import trace
+from opentelemetry.trace import Status, StatusCode
 
+from . import tracing
 from .spec import MootSpec, Participant
-from .transcript import Record, Transcript
+from .transcript import FIELD_NAMES, Record, Transcript
 
 Loader = Callable[[Path], Agent]
 Sleeper = Callable[[float], None]
@@ -79,16 +81,52 @@ def _now() -> datetime:
 
 
 def _record(
-    spec: MootSpec, turn: int, at: datetime, seat: Seat, trace: str, **rest: object
+    spec: MootSpec, turn: int, at: datetime, seat: Seat, span: trace.Span, **rest: object
 ) -> Record:
+    trace_id, span_id = tracing.ids(span)
     return Record(
         moot=spec.name,
         turn=turn,
         at=at.isoformat(timespec="seconds"),
         speaker=seat.name,
-        trace_id=trace,
-        span_id=secrets.token_hex(8),
+        trace_id=trace_id,
+        span_id=span_id,
         **rest,  # type: ignore[arg-type]
+    )
+
+
+def _take(
+    spec: MootSpec,
+    turn: int,
+    at: datetime,
+    seat: Seat,
+    messages: Sequence[Message],
+    span: trace.Span,
+) -> Record:
+    """One turn, taken inside its span: the record of what the seat's agent said, or why not."""
+    try:
+        result = seat.agent.run(messages, seat.participant.tools)
+    except Exception as error:  # a participant's failure is a fact of the conversation
+        reason = f"{type(error).__name__}: {error}"
+        span.record_exception(error)
+        span.set_status(Status(StatusCode.ERROR, reason))
+        return _record(spec, turn, at, seat, span, text="", ok=False, error=reason)
+    # Under the transcript's names for them, so the two read alike.
+    if result.model:
+        span.set_attribute(FIELD_NAMES["model"], result.model)
+    span.set_attribute(FIELD_NAMES["input_tokens"], result.usage.input_tokens)
+    span.set_attribute(FIELD_NAMES["output_tokens"], result.usage.output_tokens)
+    return _record(
+        spec,
+        turn,
+        at,
+        seat,
+        span,
+        text=result.text,
+        actions=tuple(asdict(a) for a in result.actions),
+        model=result.model,
+        input_tokens=result.usage.input_tokens,
+        output_tokens=result.usage.output_tokens,
     )
 
 
@@ -102,57 +140,58 @@ def run(
     watch: Watcher | None = None,
     turns: int | None = None,
     pace: float | None = None,
+    tracer: trace.Tracer | None = None,
 ) -> Outcome:
     """Hold the moot: every participant in turn until the stop rule says so.
 
     `load`, `sleep` and `now` are swapped in tests. `watch` is called with each record as it's
-    written. `turns` and `pace` override the spec's.
+    written. `turns` and `pace` override the spec's. The moot is a span, and each turn a span
+    inside it, made by `tracer` (the program's, by default): see `tracing`.
     """
     seats = seats_for(spec, load)
     check_seats(seats)
     most = spec.stop.turns if turns is None else turns
     wait = spec.pace if pace is None else pace
-    trace = secrets.token_hex(16)
+    using = tracing.tracer() if tracer is None else tracer
     messages: list[Message] = [Message(spec.host, spec.opening)]
     failed = 0
     stopped_by: StoppedBy = "turns"
     taken = 0
-    for turn in range(1, most + 1):
-        seat = seats[(turn - 1) % len(seats)]
-        at = now()
-        try:
-            result = seat.agent.run(messages, seat.participant.tools)
-        except Exception as error:  # a participant's failure is a fact of the conversation
-            failed += 1
-            reason = f"{type(error).__name__}: {error}"
-            record = _record(spec, turn, at, seat, trace, text="", ok=False, error=reason)
-        else:
-            record = _record(
-                spec,
-                turn,
-                at,
-                seat,
-                trace,
-                text=result.text,
-                actions=tuple(asdict(a) for a in result.actions),
-                model=result.model,
-                input_tokens=result.usage.input_tokens,
-                output_tokens=result.usage.output_tokens,
-            )
-            messages.append(Message(seat.name, result.text))
-        transcript.append(record)
-        taken = turn
-        if watch is not None:
-            watch(record)
-        if not record.ok and spec.on_error == "stop":
-            stopped_by = "error"
-            break
-        if record.ok and spec.stop.phrase and spec.stop.phrase in record.text:
-            stopped_by = "phrase"
-            break
-        if turn < most and wait > 0:
-            sleep(wait)
-    return Outcome(turns=taken, failed=failed, stopped_by=stopped_by, trace_id=trace)
+    moot = tracing.start(using, f"moot {spec.name}", {"agent_entmoot.moot": spec.name})
+    with trace.use_span(moot, end_on_exit=True):
+        for turn in range(1, most + 1):
+            seat = seats[(turn - 1) % len(seats)]
+            at = now()
+            attributes: tracing.TurnAttributes = {
+                "agent_entmoot.turn": turn,
+                "agent_entmoot.speaker": seat.name,
+            }
+            span = tracing.start(using, f"turn {turn}", attributes)
+            with trace.use_span(span, end_on_exit=True):
+                record = _take(spec, turn, at, seat, messages, span)
+            if record.ok:
+                messages.append(Message(seat.name, record.text))
+            else:
+                failed += 1
+            transcript.append(record)
+            taken = turn
+            if watch is not None:
+                watch(record)
+            if not record.ok and spec.on_error == "stop":
+                stopped_by = "error"
+                break
+            if record.ok and spec.stop.phrase and spec.stop.phrase in record.text:
+                stopped_by = "phrase"
+                break
+            if turn < most and wait > 0:
+                sleep(wait)
+        moot.set_attribute("agent_entmoot.turns", taken)
+        moot.set_attribute("agent_entmoot.failed", failed)
+        moot.set_attribute("agent_entmoot.stopped_by", stopped_by)
+        if stopped_by == "error":
+            moot.set_status(Status(StatusCode.ERROR, "stopped at a failed turn"))
+    trace_id, _ = tracing.ids(moot)
+    return Outcome(turns=taken, failed=failed, stopped_by=stopped_by, trace_id=trace_id)
 
 
 def check_seats(seats: Sequence[Seat]) -> None:
