@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 from agent_entmoot import Record, Transcript, render
+from agent_entmoot.transcript import cut
 
 TURN = Record(
     moot="m",
@@ -71,6 +73,32 @@ def test_render_says_when_a_failed_turn_costs_a_seat() -> None:
 def test_a_turn_that_cost_no_seat_says_nothing_of_seats() -> None:
     assert "unseated" not in json.loads(FAILED.to_json())
     assert Record("m", 1, "t", "s", "x", True, None, (), "haiku").model == "haiku"
+
+
+def test_cut_keeps_what_fits_and_says_what_it_cut() -> None:
+    assert cut(None, 3) is None
+    assert cut("abc", 3) == "abc"
+    assert cut("b" * 50, 10) == "bbbbbbbbbb… [50 characters, cut]"
+    assert cut(12345678901234, 3) == 12345678901234  # numbers and booleans stay as they are
+    assert cut(True, 2) is True
+
+
+def test_cut_cuts_each_piece_of_text_and_keeps_every_key() -> None:
+    write = {"content": "a\n" * 30, "file_path": "/x"}
+    assert cut(write, 10) == {"content": "a\na\na\na\na\n… [60 characters, cut]", "file_path": "/x"}
+    assert cut([{"q": "ä" * 20}], 10) == [{"q": "ääääääääää… [20 characters, cut]"}]
+
+
+def test_cut_keeps_what_json_cant_hold_as_its_repr() -> None:
+    assert cut(b"\x00" * 3, 100) == "b'\\x00\\x00\\x00'"
+    assert cut({"on": date(2026, 12, 13)}, 100) == {"on": "datetime.date(2026, 12, 13)"}
+    assert cut({1: "a"}, 10) == {"1": "a"}
+
+
+def test_render_shows_a_cut_input_as_json_once() -> None:
+    action = {"tool": "Write", "input": cut({"content": "a" * 50, "path": "/x"}, 5), "ok": True}
+    text = render([Record(**{**TURN.__dict__, "actions": (action,)})])
+    assert '- Action `Write`: {"content": "aaaaa… [50 characters, cut]", "path": "/x"}' in text
 
 
 def test_render_marks_a_failed_action() -> None:

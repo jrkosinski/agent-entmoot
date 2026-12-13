@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from agent_commons import (
+    Action,
     Agent,
     AgentSpec,
     Capability,
@@ -187,10 +188,63 @@ def test_a_moot_with_no_one_left_stops(hello: Path, tmp_path: Path) -> None:
 
 
 def test_only_a_failed_turn_costs_a_seat(hello: Path, tmp_path: Path) -> None:
-    spec = _continuing(hello, 0)  # past parse_moot, which refuses it
+    spec = _continuing(hello, 1)
     outcome = run(spec, Transcript(tmp_path / "t.jsonl"))
     assert outcome.unseated == ()
     assert outcome.stopped_by == "phrase"
+
+
+class Acting:
+    """Takes every turn with one call to a tool, its input and its result as long as told."""
+
+    name = "acting"
+
+    def __init__(self, size: int) -> None:
+        self.size = size
+
+    def run(
+        self, spec: AgentSpec, messages: Sequence[Message], tools: Sequence[Capability]
+    ) -> Turn:
+        """Call `look`, then answer."""
+        del messages, tools
+        look = Action("look", {"for": "x" * self.size}, "y" * self.size, True)
+        return Turn(text=f"{spec.name} looked.", actions=(look,))
+
+
+def test_the_transcript_cuts_an_actions_input_and_result(hello: Path, tmp_path: Path) -> None:
+    def loader(path: Path) -> Agent:
+        return agent_from(load(path).spec, using=Acting(100 if "greeter" in path.name else 5))
+
+    spec = replace(read_moot(hello), cut_actions_at=20, stop=Stop(turns=2))
+    transcript = Transcript(tmp_path / "t.jsonl")
+    run(spec, transcript, load=loader)
+    long, short = (r.actions[0] for r in transcript)
+    assert long == {
+        "tool": "look",
+        "input": {"for": "xxxxxxxxxxxxxxxxxxxx… [100 characters, cut]"},
+        "output": "yyyyyyyyyyyyyyyyyyyy… [100 characters, cut]",
+        "ok": True,
+        "cut": True,
+    }
+    assert short == {"tool": "look", "input": {"for": "xxxxx"}, "output": "yyyyy", "ok": True}
+
+
+def test_a_result_json_cant_hold_is_kept_as_its_repr(hello: Path, tmp_path: Path) -> None:
+    class Imaging(Acting):
+        def run(
+            self, spec: AgentSpec, messages: Sequence[Message], tools: Sequence[Capability]
+        ) -> Turn:
+            """Return a picture's bytes."""
+            del messages, tools
+            return Turn(text=f"{spec.name} drew.", actions=(Action("draw", {}, b"\x89PNG"),))
+
+    def loader(path: Path) -> Agent:
+        return agent_from(load(path).spec, using=Imaging(0))
+
+    transcript = Transcript(tmp_path / "t.jsonl")
+    run(replace(read_moot(hello), stop=Stop(turns=1)), transcript, load=loader)
+    [record] = transcript
+    assert record.actions[0]["output"] == "b'\\x89PNG'"
 
 
 def test_participants_need_distinct_names(hello: Path) -> None:

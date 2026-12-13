@@ -17,6 +17,8 @@
     on_error: continue              # skip a failed turn; stop, the default, ends the moot there
     failures_in_a_row: 3            # under continue, a participant whose turns fail this many times
                                     # running loses its seat; 3 when left out
+    cut_actions_at: 4000            # characters of each piece of text in an action's input and
+                                    # result the transcript keeps; 4000 when left out
 
 An unknown key is refused.
 """
@@ -36,10 +38,14 @@ DEFAULT_HOST = "host"
 ORDERS = ("round-robin",)
 ON_ERROR = ("stop", "continue")
 DEFAULT_FAILURES_IN_A_ROW = 3  # Gastown blocks a worker respawned three times
+DEFAULT_CUT_ACTIONS_AT = 4000  # a pod's answer whole, most times; a file it read, not
+
+WHOLE_FAILURES = "'failures_in_a_row' must be a whole number, one or more"
+WHOLE_CHARACTERS = "'cut_actions_at' must be a whole number of characters, one or more"
 
 KNOWN_KEYS = frozenset(
     {"name", "opening", "host", "participants", "order", "pace", "stop", "on_error"}
-    | {"failures_in_a_row"}
+    | {"failures_in_a_row", "cut_actions_at"}
 )
 PARTICIPANT_KEYS = frozenset({"agent", "name", "tools"})
 STOP_KEYS = frozenset({"turns", "phrase"})
@@ -80,6 +86,18 @@ class MootSpec:
     on_error: Literal["stop", "continue"] = "stop"
     path: Path | None = None
     failures_in_a_row: int = DEFAULT_FAILURES_IN_A_ROW
+    cut_actions_at: int = DEFAULT_CUT_ACTIONS_AT
+
+    def __post_init__(self) -> None:
+        """The counts checked here too, for a spec built in code."""
+        _count(self.failures_in_a_row, WHOLE_FAILURES)
+        _count(self.cut_actions_at, WHOLE_CHARACTERS)
+
+
+def _count(value: object, refusal: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise MootSpecError(refusal)
+    return value
 
 
 def _mapping(value: object, what: str) -> Mapping[str, Any]:
@@ -181,9 +199,8 @@ def parse_moot(data: object, *, path: Path | None = None) -> MootSpec:
     on_error = _choice(mapping, "on_error", ON_ERROR, "stop")
     if "failures_in_a_row" in mapping and on_error != "continue":
         raise MootSpecError("'failures_in_a_row' is for on_error: continue")
-    cap = mapping.get("failures_in_a_row", DEFAULT_FAILURES_IN_A_ROW)
-    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
-        raise MootSpecError("'failures_in_a_row' must be a whole number, one or more")
+    cap = _count(mapping.get("failures_in_a_row", DEFAULT_FAILURES_IN_A_ROW), WHOLE_FAILURES)
+    limit = _count(mapping.get("cut_actions_at", DEFAULT_CUT_ACTIONS_AT), WHOLE_CHARACTERS)
     return MootSpec(
         name=_text(mapping, "name", "the moot"),
         opening=_text(mapping, "opening", "the moot"),
@@ -194,6 +211,7 @@ def parse_moot(data: object, *, path: Path | None = None) -> MootSpec:
         stop=_stop(mapping["stop"]),
         on_error="continue" if on_error == "continue" else "stop",
         failures_in_a_row=cap,
+        cut_actions_at=limit,
         path=path,
     )
 

@@ -9,6 +9,12 @@ its GitHub release notes.
 
 ### Added
 
+- `examples/the-records`: an agent on Claude Code is granted a context pod as an MCP server by the
+  moot and asks it before answering, each call one of the turn's actions
+- `cut_actions_at`: the characters the transcript keeps of each piece of text in an action's input
+  and result. A longer one is cut, with its length after it, and the action is marked `cut`; every
+  key stays, and what JSON can't hold is kept as its repr. Left out, it takes the spec module's
+  default
 - `failures_in_a_row`: under `on_error: continue`, a participant whose turns fail that many times
   running loses its seat, and the transcript, the turn's span and the outcome say so. With no one
   left the moot stops, `stopped_by: failures`. Left out, it takes the spec module's default
@@ -23,8 +29,8 @@ its GitHub release notes.
 
 ### Changed
 
-- agentcommons is pinned at the commit where a backend's check takes the turn's tools, with the
-  `pod` extra
+- agentcommons is pinned at the commit where its pydantic-ai backend starts MCP servers over stdio
+  and an MCP server's `env` can name this process's variables, with the `pod` extra
 - `check`, and `run` before its first turn, ask each participant's backend whether it can run with
   the tools the moot grants it, and name every participant that can't. With agentcommons at
   d7730c9 the checks are stricter: a pydantic-ai participant whose provider has no key set, a Claude

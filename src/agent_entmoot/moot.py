@@ -16,7 +16,7 @@ from opentelemetry.trace import Status, StatusCode
 
 from . import tracing
 from .spec import MootSpec, Participant
-from .transcript import FIELD_NAMES, Record, Transcript
+from .transcript import FIELD_NAMES, Record, Transcript, kept
 
 Loader = Callable[[Path], Agent]
 Sleeper = Callable[[float], None]
@@ -124,7 +124,7 @@ def _take(
         seat,
         span,
         text=result.text,
-        actions=tuple(asdict(a) for a in result.actions),
+        actions=tuple(kept(asdict(a), spec.cut_actions_at) for a in result.actions),
         model=result.model,
         input_tokens=result.usage.input_tokens,
         output_tokens=result.usage.output_tokens,
