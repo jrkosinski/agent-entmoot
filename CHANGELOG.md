@@ -11,8 +11,10 @@ its GitHub release notes.
 
 - `examples/the-records`: an agent on Claude Code is granted a context pod as an MCP server by the
   moot and asks it before answering, each call one of the turn's actions
-- `cut_actions_at`: the characters of an action's input, and of its result, the transcript keeps.
-  Longer ones are cut, with their length after them. Left out, it takes the spec module's default
+- `cut_actions_at`: the characters the transcript keeps of each piece of text in an action's input
+  and result. A longer one is cut, with its length after it, and the action is marked `cut`; every
+  key stays, and what JSON can't hold is kept as its repr. Left out, it takes the spec module's
+  default
 - `failures_in_a_row`: under `on_error: continue`, a participant whose turns fail that many times
   running loses its seat, and the transcript, the turn's span and the outcome say so. With no one
   left the moot stops, `stopped_by: failures`. Left out, it takes the spec module's default

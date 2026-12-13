@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -106,6 +107,14 @@ def test_full_moot_is_read(tmp_path: Path) -> None:
 def test_bad_moots_are_refused(data: object, message: str) -> None:
     with pytest.raises(MootSpecError, match=message):
         parse_moot(data)
+
+
+def test_a_spec_built_in_code_is_checked_too() -> None:
+    spec = parse_moot(MINIMAL)
+    with pytest.raises(MootSpecError, match=WHOLE):
+        replace(spec, failures_in_a_row=0)
+    with pytest.raises(MootSpecError, match=CHARACTERS):
+        replace(spec, cut_actions_at=0)
 
 
 def test_the_fields_keep_their_places() -> None:

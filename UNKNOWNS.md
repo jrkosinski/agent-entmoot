@@ -17,11 +17,10 @@ a change answers it.
   be published until it is: a PyPI package can't depend on a git commit
 - **Turn orders.** Round-robin only. A moderator agent that picks the next speaker, and a free order
   on a cadence, are the two asked for
-- **Actions in the transcript.** The record has room for them and the render shows them. The
-  `claude` backend reports its tool calls, but no moot has granted a participant a tool yet
 - **A pod's footer in the conversation.** A pod's answer ends with its sources and a line of turns,
   cost and seconds, and the other participants read it as part of the message. The first live moot
   (12 December, `three-voices` on Haiku) didn't seem to mind; a longer one might
 - **What a transcript keeps.** It holds every message in full, a pod's answers from its records
-  included. The skeptic in the first live moot asked who may read one and how long it lives; nothing
-  here decides that, and the file goes where `--transcript` says
+  included; only an action's input and result are cut, to `cut_actions_at`. The skeptic in the first
+  live moot asked who may read one and how long it lives; nothing here decides that, and the file
+  goes where `--transcript` says

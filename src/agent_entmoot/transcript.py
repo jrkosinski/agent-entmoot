@@ -1,7 +1,8 @@
 """The transcript: one JSON object a line, one line a turn, and a Markdown render of it.
 
 Unlike a telemetry log, the transcript holds the text: that's its purpose. An action's input and
-result are cut to the moot's `cut_actions_at`, since a tool can return a whole file. Its trace
+result have each piece of text cut to the moot's `cut_actions_at`, since a tool can return a whole
+file. Its trace
 fields use OpenTelemetry's names (`trace.id`, `span.id`, `gen_ai.usage.input_tokens`), so a reader
 that joins it to a pod's telemetry by trace id can.
 """
@@ -10,7 +11,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -60,16 +61,36 @@ class Record:
 
 
 def cut(value: Any, limit: int) -> Any:
-    """A value as the transcript keeps it: whole when its text fits in `limit` characters.
+    """A value as the transcript keeps it: each piece of text in it cut to `limit` characters."""
+    return _cut(value, limit, [])
 
-    Text that doesn't fit is cut to its first `limit` characters, with its length after it; any
-    other value is cut as its JSON.
+
+def kept(action: Mapping[str, Any], limit: int) -> dict[str, Any]:
+    """An action as the transcript keeps it, its input and result cut, and `cut` set if they were.
+
+    A piece of text longer than the limit keeps its first `limit` characters, with its length after
+    them. Every key stays, numbers, booleans and null stay as they are, and what JSON can't hold
+    (bytes, a date) is kept as its repr, so the transcript can always write it.
     """
-    if value is None:
-        return None
-    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-    if len(text) <= limit:
+    cuts: list[int] = []
+    out = {**action, "input": _cut(action["input"], limit, cuts)}
+    out["output"] = _cut(action["output"], limit, cuts)
+    if cuts:
+        out["cut"] = True
+    return out
+
+
+def _cut(value: Any, limit: int, cuts: list[int]) -> Any:
+    if value is None or isinstance(value, bool | int | float):
         return value
+    if isinstance(value, Mapping):
+        return {str(k): _cut(v, limit, cuts) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_cut(v, limit, cuts) for v in value]
+    text = value if isinstance(value, str) else repr(value)
+    if len(text) <= limit:
+        return text
+    cuts.append(len(text))
     return f"{text[:limit]}… [{len(text)} characters, cut]"
 
 

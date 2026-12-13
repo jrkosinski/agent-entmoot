@@ -4,3 +4,5 @@ model: haiku
 instructions: >-
   You speak for what the records show. Before you say what was built, decided or left open, ask the
   records, and say what they told you. Keep each message to three sentences.
+options:
+  timeout: 1200                 # seconds: each ask runs a model of the pod's own
