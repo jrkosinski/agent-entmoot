@@ -8,8 +8,8 @@ set up, the ids are the real spans'. Installing the SDK isn't setting one up. Id
 caller are sampled as the sampler OTEL_TRACES_SAMPLER names would sample a new trace: the moot
 records nothing itself, and Claude Code records its own spans only under a sampled parent.
 
-The command starts inside the trace TRACEPARENT, TRACESTATE and BAGGAGE name, when the program has
-no span of its own: a Bash command Claude Code runs while its tracing is on has them.
+The command starts inside the trace TRACEPARENT and TRACESTATE name, when the program has no span
+of its own: a Bash command Claude Code runs while its tracing is on has them.
 
 The command sets one up and sends the spans to a collector when the `otel` extra is installed and
 OTEL_EXPORTER_OTLP_ENDPOINT, or OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, says where, unless
@@ -28,8 +28,9 @@ from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 from opentelemetry import context as otel_context
-from opentelemetry import propagate, trace
+from opentelemetry import trace
 from opentelemetry.trace import NonRecordingSpan, ProxyTracerProvider, SpanContext, TraceFlags
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from opentelemetry.util.types import Attributes, AttributeValue
 
 if TYPE_CHECKING:
@@ -43,7 +44,7 @@ NEEDS_EXTRA = (
     "{endpoint} is set, but sending spans needs the otel extra: pip install 'agent-entmoot[otel]'"
 )
 WRONG_PROTOCOL = "{name} is {protocol}, but the command sends spans over http/protobuf only"
-CARRIED = ("TRACEPARENT", "TRACESTATE", "BAGGAGE")  # a trace in the environment, as W3C names it
+CARRIED = ("TRACEPARENT", "TRACESTATE")  # a trace in the environment, as W3C names it
 NOT_SAMPLED = (
     "TRACEPARENT names a trace that isn't sampled, and the moot follows it: it sends no spans, and "
     "Claude Code records none. Unset TRACEPARENT for a trace of the moot's own"
@@ -108,14 +109,15 @@ def root_sampled(trace_id: int) -> bool:
 def started_in() -> otel_context.Context:
     """The context the command holds a moot in: the program's, or the trace its environment names.
 
-    A span the program already has is kept. Without one, TRACEPARENT, TRACESTATE and BAGGAGE are
-    read as the program's propagators read them, with a word on stderr when the trace isn't sampled.
+    A span the program already has is kept. Without one, TRACEPARENT and TRACESTATE are read as W3C
+    has them, whatever OTEL_PROPAGATORS says, since they're W3C's names and Claude Code writes them;
+    with a word on stderr when the trace isn't sampled.
     """
     current = otel_context.get_current()
     carrier = {k.lower(): os.environ[k] for k in CARRIED if k in os.environ}
     if not carrier or trace.get_current_span(current).get_span_context().is_valid:
         return current
-    found = propagate.extract(carrier, context=current)
+    found = TraceContextTextMapPropagator().extract(carrier, context=current)
     parent = trace.get_current_span(found).get_span_context()
     if parent.is_valid and not parent.trace_flags.sampled:
         sys.stderr.write(NOT_SAMPLED + "\n")

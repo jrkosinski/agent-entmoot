@@ -112,9 +112,10 @@ The moot is an OpenTelemetry span, and each turn a span inside it. A participant
 turn's span, so a backend that passes a trace on puts what it calls in the moot's trace: a context
 pod's telemetry names the turn as its parent, and so does Claude Code's when its own tracing is on.
 A moot held inside a span of the caller's joins that span's trace. The command, when the program has
-no span of its own, starts inside the trace `TRACEPARENT`, `TRACESTATE` and `BAGGAGE` name, as a
-Bash command Claude Code runs while its tracing is on has them. It says so when that trace isn't
-sampled, since the moot then sends no spans; unset `TRACEPARENT` for a trace of the moot's own.
+no span of its own, starts inside the trace `TRACEPARENT` and `TRACESTATE` name, as a Bash command
+Claude Code runs while its tracing is on has them; they're read as W3C has them, whatever
+`OTEL_PROPAGATORS` says. It says so when that trace isn't sampled, since the moot then sends no
+spans; unset `TRACEPARENT` for a trace of the moot's own.
 
 The ids are there with or without OpenTelemetry set up. Until a program sets up a provider, the
 moot makes up its own ids and the transcript keeps them; once one is set up, they're the real
