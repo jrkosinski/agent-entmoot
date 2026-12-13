@@ -207,6 +207,46 @@ def test_a_moot_inside_a_sampled_span_keeps_it_sampled(hello: Path, tmp_path: Pa
     assert all(s.trace_state == caller.trace_state for s in backend.spans)
 
 
+def test_a_moot_with_no_caller_makes_up_sampled_ids(hello: Path, tmp_path: Path) -> None:
+    backend = Watching()
+    run(read_moot(hello), Transcript(tmp_path / "t.jsonl"), load=_watched(backend), turns=2)
+    assert backend.spans
+    assert all(s.trace_flags.sampled for s in backend.spans)
+
+
+def test_a_moot_inside_an_unsampled_span_keeps_it_unsampled(hello: Path, tmp_path: Path) -> None:
+    backend = Watching()
+    with trace.use_span(NonRecordingSpan(CALLER)):
+        run(read_moot(hello), Transcript(tmp_path / "t.jsonl"), load=_watched(backend), turns=2)
+    assert backend.spans
+    assert not any(s.trace_flags.sampled for s in backend.spans)
+
+
+PARENT_TRACE = "ab" * 16
+PARENT_SPAN = "cd" * 8
+
+
+def test_the_command_starts_inside_the_trace_its_environment_names(
+    hello: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TRACEPARENT", f"00-{PARENT_TRACE}-{PARENT_SPAN}-01")
+    out = tmp_path / "t.jsonl"
+    assert main(["run", str(hello), "--transcript", str(out), "--turns", "2", "--quiet"]) == 0
+    records = list(Transcript(out))
+    assert {r.trace_id for r in records} == {PARENT_TRACE}
+    assert PARENT_SPAN not in {r.span_id for r in records}
+
+
+def test_a_traceparent_that_isnt_one_is_ignored(
+    hello: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TRACEPARENT", "not a trace")
+    out = tmp_path / "t.jsonl"
+    assert main(["run", str(hello), "--transcript", str(out), "--turns", "1", "--quiet"]) == 0
+    [record] = Transcript(out)
+    assert _hex(record.trace_id, 32)
+
+
 @pytest.fixture
 def program(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[TracerProvider]]:
     """The program's provider, as the command sets it: held here, not for the whole test run."""
@@ -364,3 +404,22 @@ def test_every_run_in_the_program_is_sent(
     for name in ("a", "b"):
         [record] = Transcript(tmp_path / f"{name}.jsonl")
         assert bytes.fromhex(record.span_id) in sent
+
+
+@pytest.mark.enable_socket
+@pytest.mark.allow_hosts(["127.0.0.1"])
+def test_the_command_sends_its_moot_under_the_trace_its_environment_names(
+    hello: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    program: list[TracerProvider],
+    collector: list[tuple[str, bytes]],
+) -> None:
+    monkeypatch.setenv("TRACEPARENT", f"00-{PARENT_TRACE}-{PARENT_SPAN}-01")
+    out = tmp_path / "t.jsonl"
+    assert main(["run", str(hello), "--transcript", str(out), "--turns", "1", "--quiet"]) == 0
+    assert len(program) == 1
+    sent = _traces(collector)
+    [record] = Transcript(out)
+    assert record.trace_id == PARENT_TRACE
+    assert bytes.fromhex(PARENT_SPAN) in sent  # the moot's span names it as its parent

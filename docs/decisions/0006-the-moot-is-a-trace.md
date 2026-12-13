@@ -32,4 +32,5 @@ program, once; a program holding moots itself sets up its own.
   named that turn's span as its parent, and the transcript's ids matched the spans'
 - Made-up ids are sampled when the caller's span is, and carry its trace state, so a moot doesn't
   cut a sampled trace short. Made up with no caller, they aren't sampled: they're for joining a
-  transcript to a pod's telemetry, which keeps them whatever the flag says
+  transcript to a pod's telemetry, which keeps them whatever the flag says. Replaced 14 December by
+  decision 0008: made up with no caller, they're sampled

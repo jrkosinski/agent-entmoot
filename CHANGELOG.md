@@ -18,6 +18,7 @@ its GitHub release notes.
 - `failures_in_a_row`: under `on_error: continue`, a participant whose turns fail that many times
   running loses its seat, and the transcript, the turn's span and the outcome say so. With no one
   left the moot stops, `stopped_by: failures`. Left out, it takes the spec module's default
+- The command starts inside the trace `TRACEPARENT` and `TRACESTATE` name, when set
 - An example moot, `three-voices`: two agents on headless Claude Code and one context pod, ten turns
 - The render names each turn's model
 
@@ -29,8 +30,12 @@ its GitHub release notes.
 
 ### Changed
 
-- agentcommons is pinned at the commit where its pydantic-ai backend starts MCP servers over stdio
-  and an MCP server's `env` can name this process's variables, with the `pod` extra
+- agentcommons is pinned at the commit where a Claude Code participant joins its turn's trace, and
+  a stdio server whose command isn't a program is refused at `check`. Before it, the pin was where
+  its pydantic-ai backend starts MCP servers over stdio and a server's `env` can name this process's
+  variables, with the `pod` extra
+- Ids a moot makes up with no caller are marked sampled, so a participant on Claude Code with its
+  tracing on records its spans under them
 - `check`, and `run` before its first turn, ask each participant's backend whether it can run with
   the tools the moot grants it, and name every participant that can't. With agentcommons at
   d7730c9 the checks are stricter: a pydantic-ai participant whose provider has no key set, a Claude

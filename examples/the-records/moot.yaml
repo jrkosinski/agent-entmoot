@@ -1,9 +1,9 @@
 # Milestone 2: a prompt-only agent on headless Claude Code holds a context pod as an MCP server,
 # granted by this moot, and asks it before it answers; each call is in the transcript. Needs Claude
 # Code logged in, context-pods' `pod-server` on the PATH, and a pod of your own: set its folder in
-# `args`. `check` doesn't start the pod, and a turn goes on without one that won't start, so run
-# `pod-server <folder>` once first. Spends a little of the Claude Code login's usage; Haiku keeps
-# it small.
+# `args`. `check` refuses the moot when `pod-server` isn't a program here, but doesn't start the
+# pod, and a turn goes on without one that won't start, so run `pod-server <folder>` once first.
+# Spends a little of the Claude Code login's usage; Haiku keeps it small.
 name: the-records
 opening: >-
   What did this project build last, and what should it build next? Settle it from the records.

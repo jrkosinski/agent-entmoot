@@ -110,13 +110,16 @@ and `pace` to override the spec, and `tracer` for the spans.
 
 The moot is an OpenTelemetry span, and each turn a span inside it. A participant speaks inside its
 turn's span, so a backend that passes a trace on puts what it calls in the moot's trace: a context
-pod's telemetry names the turn as its parent. A moot held inside a span of the caller's joins that
-span's trace.
+pod's telemetry names the turn as its parent, and so does Claude Code's when its own tracing is on.
+A moot held inside a span of the caller's joins that span's trace. The command starts inside the
+trace `TRACEPARENT` names, as a Bash command Claude Code runs while its tracing is on has it.
 
 The ids are there with or without OpenTelemetry set up. Until a program sets up a provider, the
 moot makes up its own ids and the transcript keeps them; once one is set up, they're the real
 spans'. Installing the SDK isn't setting one up: a program that holds moots itself and wants real
-spans sets up its own provider, as the command below does for itself.
+spans sets up its own provider, as the command below does for itself. Made-up ids are marked
+sampled unless the caller's span isn't, since Claude Code records its spans only under a sampled
+parent.
 
 To send the spans to a collector, install the `otel` extra and say where in the usual variables:
 
@@ -128,8 +131,8 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 agent-entmoot run moot.yaml
 The command sends over OTLP/HTTP, as service `agent-entmoot` unless `OTEL_SERVICE_NAME` says
 otherwise, and the exporter reads the other `OTEL_EXPORTER_OTLP_*` settings itself. It sends nothing
 when `OTEL_TRACES_EXPORTER` leaves out `otlp`, and says so when the protocol asked for isn't
-`http/protobuf`. It sets the program's provider, so
-anything else that speaks OpenTelemetry in the run (the MCP library a pod is reached through, a
+`http/protobuf`. It sets the program's provider, so anything else that speaks OpenTelemetry in the
+run (the MCP library a pod is reached through, a
 pydantic-ai participant) is sent too. Under `opentelemetry-instrument`, or in a program that has set
 up its own provider, the command leaves that provider to do the sending.
 

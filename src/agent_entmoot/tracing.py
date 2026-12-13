@@ -4,7 +4,12 @@ A turn's agent speaks inside its turn's span, so a backend that passes a trace o
 pod backend does) puts what it calls in the same trace, and the transcript keeps each turn's trace
 and span ids to join them by. Until a program sets up an OpenTelemetry provider the API makes no
 spans of its own, so the moot makes up its ids, in the caller's trace when there is one; once one is
-set up, the ids are the real spans'. Installing the SDK isn't setting one up.
+set up, the ids are the real spans'. Installing the SDK isn't setting one up. Ids made up with no
+caller are marked sampled: the moot records nothing itself, and Claude Code records its own spans
+only under a sampled parent.
+
+The command starts inside the trace TRACEPARENT and TRACESTATE name, when they're set, as they are
+in a Bash command Claude Code runs while its tracing is on.
 
 The command sets one up and sends the spans to a collector when the `otel` extra is installed and
 OTEL_EXPORTER_OTLP_ENDPOINT, or OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, says where, unless
@@ -22,8 +27,10 @@ import sys
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
+from opentelemetry import context as otel_context
 from opentelemetry import trace
-from opentelemetry.trace import NonRecordingSpan, ProxyTracerProvider, SpanContext
+from opentelemetry.trace import NonRecordingSpan, ProxyTracerProvider, SpanContext, TraceFlags
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from opentelemetry.util.types import Attributes, AttributeValue
 
 if TYPE_CHECKING:
@@ -58,7 +65,14 @@ def start(using: trace.Tracer, name: str, attributes: Attributes = None) -> trac
     # The API's own tracer gives back the caller's span, or none: neither is this one's.
     span_id = secrets.randbits(64) or 1
     if not parent.is_valid:
-        return NonRecordingSpan(SpanContext(secrets.randbits(128) or 1, span_id, is_remote=False))
+        return NonRecordingSpan(
+            SpanContext(
+                secrets.randbits(128) or 1,
+                span_id,
+                is_remote=False,
+                trace_flags=TraceFlags(TraceFlags.SAMPLED),
+            )
+        )
     # In the caller's trace, sampled or not as the caller's span is, and carrying its state.
     return NonRecordingSpan(
         SpanContext(
@@ -69,6 +83,12 @@ def start(using: trace.Tracer, name: str, attributes: Attributes = None) -> trac
             trace_state=parent.trace_state,
         )
     )
+
+
+def started_in() -> otel_context.Context:
+    """The trace the program was started in, from TRACEPARENT and TRACESTATE; none when unset."""
+    carrier = {k.lower(): os.environ[k] for k in ("TRACEPARENT", "TRACESTATE") if k in os.environ}
+    return TraceContextTextMapPropagator().extract(carrier)
 
 
 def ids(span: trace.Span) -> tuple[str, str]:
