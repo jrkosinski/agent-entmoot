@@ -4,11 +4,15 @@ Decided 2026-12-14.
 
 ## Decision
 
-Ids a moot makes up with no caller are marked sampled. Made up in a caller's trace, they keep the
-caller's flag, as before. This replaces decision 0006's "made up with no caller, they aren't
-sampled".
+Ids a moot makes up with no caller are sampled as the sampler `OTEL_TRACES_SAMPLER` names would
+sample a new trace: every one by default, none under `always_off` or `parentbased_always_off`, and
+by the trace id under a ratio, as OpenTelemetry's SDK reads it. Made up in a caller's trace, they
+keep the caller's flag, as before. This replaces decision 0006's "made up with no caller, they
+aren't sampled".
 
-The command takes `TRACEPARENT` and `TRACESTATE` from its environment as the moot's parent.
+The command, when the program has no span of its own, takes `TRACEPARENT`, `TRACESTATE` and
+`BAGGAGE` from its environment as the moot's parent, through the program's propagators, and says
+on stderr when that trace isn't sampled.
 
 ## Why
 
@@ -17,13 +21,17 @@ The command takes `TRACEPARENT` and `TRACESTATE` from its environment as the moo
   ids, a participant on Claude Code with its tracing on recorded nothing in any moot without a
   provider of its own, where before it recorded its spans as a trace of their own. The review of
   agent-commons PR #8 found it
-- A made-up trace has no sampler behind it to respect. The moot records nothing of it either way,
-  and what it calls records under it only when it's marked sampled. A pod keeps its telemetry
-  whatever the flag says
+- A made-up trace has no sampler of the moot's behind it, but the environment may name one, and
+  Claude Code reads the same variables: a sampler set to record a tenth of its traces, or none,
+  should still do that under a moot. The moot records nothing of the trace either way, and a pod
+  keeps its telemetry whatever the flag says
 - A caller's flag is the caller's decision, so a moot inside an unsampled span stays unsampled
 - A program knows it was started for this run, as agent-commons decision 0010 has it. Claude Code
   sets `TRACEPARENT` on the Bash commands it runs while its tracing is on, and a moot run from one
-  goes under the command's span
+  goes under the command's span. A span the program already has is closer, so it comes first
+- An unsampled `TRACEPARENT` is the caller's decision, and the moot follows it, but a command that
+  sends nothing to the collector it was pointed at says why. Unsetting the variable is the way out;
+  a flag for it would be a second way to say the same thing
 
 ## Consequences
 

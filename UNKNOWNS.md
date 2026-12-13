@@ -3,6 +3,15 @@
 What building this uncovered and didn't settle, by date. An entry leaves once a decision record or
 a change answers it.
 
+## 2026-12-14
+
+- **Claude Code's spans under a parent nobody sent.** With no provider of the moot's own, Claude
+  Code's spans go under the turn's made-up span, which no collector receives. A collector shows them
+  under a missing parent; the transcript's ids are what join them
+- **A pod under Claude Code goes beside it.** A pod granted to a participant on Claude Code gets the
+  turn's span, so its telemetry sits beside Claude Code's spans rather than under the tool call that
+  asked it (agent-commons UNKNOWNS)
+
 ## 2026-12-12
 
 - **Main isn't protected.** The rules in `CONTRIBUTING.md` are held by review until branch

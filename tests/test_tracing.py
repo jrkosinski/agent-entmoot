@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from agent_commons import Agent, AgentSpec, Capability, Message, Turn, Usage, agent_from, load
-from opentelemetry import trace
+from opentelemetry import baggage, trace
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -27,7 +27,7 @@ from opentelemetry.trace import (
 
 from agent_entmoot import Transcript, read_moot, run
 from agent_entmoot.cli import main
-from agent_entmoot.tracing import exporting
+from agent_entmoot.tracing import exporting, root_sampled, started_in
 from conftest import failing_loader
 
 CALLER = SpanContext(trace_id=0x5CA1AB1E << 96, span_id=0x0DDBA11 << 32, is_remote=False)
@@ -237,14 +237,114 @@ def test_the_command_starts_inside_the_trace_its_environment_names(
     assert PARENT_SPAN not in {r.span_id for r in records}
 
 
+@pytest.mark.parametrize(
+    "given",
+    ["not a trace", f"00-{PARENT_TRACE}-{PARENT_SPAN}", f"ff-{PARENT_TRACE}-{PARENT_SPAN}-01"],
+)
 def test_a_traceparent_that_isnt_one_is_ignored(
-    hello: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    hello: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given: str
 ) -> None:
-    monkeypatch.setenv("TRACEPARENT", "not a trace")
+    monkeypatch.setenv("TRACEPARENT", given)
     out = tmp_path / "t.jsonl"
     assert main(["run", str(hello), "--transcript", str(out), "--turns", "1", "--quiet"]) == 0
     [record] = Transcript(out)
     assert _hex(record.trace_id, 32)
+    assert record.trace_id != PARENT_TRACE
+
+
+def test_the_command_keeps_a_callers_span(hello: Path, tmp_path: Path) -> None:
+    out = tmp_path / "t.jsonl"
+    with trace.use_span(NonRecordingSpan(CALLER)):
+        assert main(["run", str(hello), "--transcript", str(out), "--turns", "1", "--quiet"]) == 0
+    [record] = Transcript(out)
+    assert record.trace_id == trace.format_trace_id(CALLER.trace_id)
+
+
+def test_a_callers_span_comes_before_traceparent(
+    hello: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TRACEPARENT", f"00-{PARENT_TRACE}-{PARENT_SPAN}-01")
+    out = tmp_path / "t.jsonl"
+    with trace.use_span(NonRecordingSpan(CALLER)):
+        assert main(["run", str(hello), "--transcript", str(out), "--turns", "1", "--quiet"]) == 0
+    [record] = Transcript(out)
+    assert record.trace_id == trace.format_trace_id(CALLER.trace_id)
+
+
+def test_the_environments_trace_state_and_baggage_come_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TRACEPARENT", f"00-{PARENT_TRACE}-{PARENT_SPAN}-01")
+    monkeypatch.setenv("TRACESTATE", "vendor=kept")
+    monkeypatch.setenv("BAGGAGE", "tenant=acme")
+    context = started_in()
+    parent = trace.get_current_span(context).get_span_context()
+    assert (trace.format_trace_id(parent.trace_id), parent.trace_flags.sampled) == (
+        PARENT_TRACE,
+        True,
+    )
+    assert parent.trace_state == TraceState([("vendor", "kept")])
+    assert baggage.get_baggage("tenant", context) == "acme"
+
+
+def test_an_unsampled_traceparent_is_followed_and_named(
+    hello: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("TRACEPARENT", f"00-{PARENT_TRACE}-{PARENT_SPAN}-00")
+    out = tmp_path / "t.jsonl"
+    assert main(["run", str(hello), "--transcript", str(out), "--turns", "1", "--quiet"]) == 0
+    [record] = Transcript(out)
+    assert record.trace_id == PARENT_TRACE
+    assert "TRACEPARENT names a trace that isn't sampled" in capsys.readouterr().err
+
+
+def test_a_sampled_traceparent_says_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TRACEPARENT", f"00-{PARENT_TRACE}-{PARENT_SPAN}-01")
+    started_in()
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(
+    ("sampler", "argument", "sampled"),
+    [
+        (None, None, True),
+        ("parentbased_always_on", None, True),
+        ("always_on", None, True),
+        ("parentbased_always_off", None, False),
+        ("always_off", None, False),
+        ("parentbased_traceidratio", "0", False),
+        ("traceidratio", "1", True),
+        ("parentbased_traceidratio", "not a number", True),
+        ("jaeger_remote", None, True),
+    ],
+)
+def test_made_up_ids_are_sampled_as_the_environments_sampler_would(
+    hello: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sampler: str | None,
+    argument: str | None,
+    sampled: bool,
+) -> None:
+    if sampler is not None:
+        monkeypatch.setenv("OTEL_TRACES_SAMPLER", sampler)
+    if argument is not None:
+        monkeypatch.setenv("OTEL_TRACES_SAMPLER_ARG", argument)
+    backend = Watching()
+    run(read_moot(hello), Transcript(tmp_path / "t.jsonl"), load=_watched(backend), turns=2)
+    assert [s.trace_flags.sampled for s in backend.spans] == [sampled, sampled]
+
+
+def test_a_ratio_samples_by_the_trace_ids_low_half(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OTEL_TRACES_SAMPLER", "parentbased_traceidratio")
+    monkeypatch.setenv("OTEL_TRACES_SAMPLER_ARG", "0.5")
+    assert root_sampled((0xFFFF << 64) | 1)
+    assert not root_sampled((1 << 64) - 1)
 
 
 @pytest.fixture
