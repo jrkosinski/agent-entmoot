@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 import threading
 from collections.abc import Iterator, Sequence
@@ -271,12 +273,10 @@ def test_a_callers_span_comes_before_traceparent(
     assert record.trace_id == trace.format_trace_id(CALLER.trace_id)
 
 
-def test_the_environments_trace_state_and_baggage_come_too(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_environments_trace_state_comes_too(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TRACEPARENT", f"00-{PARENT_TRACE}-{PARENT_SPAN}-01")
     monkeypatch.setenv("TRACESTATE", "vendor=kept")
-    monkeypatch.setenv("BAGGAGE", "tenant=acme")
+    monkeypatch.setenv("BAGGAGE", "tenant=acme")  # not a trace, and no backend passes it on
     context = started_in()
     parent = trace.get_current_span(context).get_span_context()
     assert (trace.format_trace_id(parent.trace_id), parent.trace_flags.sampled) == (
@@ -284,7 +284,31 @@ def test_the_environments_trace_state_and_baggage_come_too(
         True,
     )
     assert parent.trace_state == TraceState([("vendor", "kept")])
-    assert baggage.get_baggage("tenant", context) == "acme"
+    assert baggage.get_baggage("tenant", context) is None
+
+
+def test_traceparent_is_read_as_w3c_whatever_the_propagators(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from opentelemetry import propagate
+    from opentelemetry.propagators.composite import CompositePropagator
+
+    monkeypatch.setattr(propagate, "_HTTP_TEXT_FORMAT", CompositePropagator([]))  # as under `none`
+    monkeypatch.setenv("TRACEPARENT", f"00-{PARENT_TRACE}-{PARENT_SPAN}-01")
+    parent = trace.get_current_span(started_in()).get_span_context()
+    assert trace.format_trace_id(parent.trace_id) == PARENT_TRACE
+
+
+def test_a_propagator_that_isnt_installed_doesnt_stop_the_command(hello: Path) -> None:
+    done = subprocess.run(
+        [sys.executable, "-m", "agent_entmoot.cli", "check", str(hello)],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "OTEL_PROPAGATORS": "b3"},
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
 
 
 def test_an_unsampled_traceparent_is_followed_and_named(
