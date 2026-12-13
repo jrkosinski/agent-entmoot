@@ -13,9 +13,15 @@ aren't sampled".
 The command, when the program has no span of its own, takes `TRACEPARENT` and `TRACESTATE` from
 its environment as the moot's parent, read as W3C has them, and says on stderr when that trace
 isn't sampled. They're W3C's names, and Claude Code writes them as W3C does, so `OTEL_PROPAGATORS`
-doesn't change how they're read; reading them through it crashed the command when it named a
-propagator that isn't installed, and lost them when it left W3C's out. `BAGGAGE` is left alone:
-no backend passes it on as part of a trace (14 December, the review of agent-commons PR #9).
+doesn't change how they're read; reading them through it stopped the command starting when it
+named a propagator that isn't installed, and lost them when it left W3C's out. A participant whose
+libraries read it, the MCP library a pod is reached through among them, still fails on such a
+name, as anything built on OpenTelemetry's propagators does. `BAGGAGE` is left alone: no backend
+passes it on as part of a trace (14 December, the review of agent-commons PR #9).
+
+`OTEL_PROPAGATORS=none` doesn't keep the moot out of the environment's trace. Unsetting
+`TRACEPARENT` does, and `none` would also switch off what Claude Code, a child reading the same
+variables, passes on.
 
 ## Why
 

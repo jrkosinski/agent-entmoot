@@ -293,22 +293,33 @@ def test_traceparent_is_read_as_w3c_whatever_the_propagators(
     from opentelemetry import propagate
     from opentelemetry.propagators.composite import CompositePropagator
 
-    monkeypatch.setattr(propagate, "_HTTP_TEXT_FORMAT", CompositePropagator([]))  # as under `none`
+    monkeypatch.setattr(propagate, "get_global_textmap", lambda: CompositePropagator([]))
     monkeypatch.setenv("TRACEPARENT", f"00-{PARENT_TRACE}-{PARENT_SPAN}-01")
     parent = trace.get_current_span(started_in()).get_span_context()
     assert trace.format_trace_id(parent.trace_id) == PARENT_TRACE
 
 
-def test_a_propagator_that_isnt_installed_doesnt_stop_the_command(hello: Path) -> None:
-    done = subprocess.run(
-        [sys.executable, "-m", "agent_entmoot.cli", "check", str(hello)],
-        capture_output=True,
-        text=True,
-        env={**os.environ, "OTEL_PROPAGATORS": "b3"},
-        timeout=60,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr
+def test_a_propagator_that_isnt_installed_doesnt_stop_the_command(
+    hello: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "t.jsonl"
+    env = {
+        **os.environ,
+        "OTEL_PROPAGATORS": "not-a-propagator",
+        "TRACEPARENT": f"00-{PARENT_TRACE}-{PARENT_SPAN}-01",
+    }
+    for command in (["check"], ["run", "--turns", "1", "--quiet", "--transcript", str(out)]):
+        done = subprocess.run(
+            [sys.executable, "-m", "agent_entmoot.cli", command[0], str(hello), *command[1:]],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
+    [record] = Transcript(out)
+    assert record.trace_id == PARENT_TRACE
 
 
 def test_an_unsampled_traceparent_is_followed_and_named(
