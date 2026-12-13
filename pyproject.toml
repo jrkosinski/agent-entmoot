@@ -37,7 +37,7 @@ agent-entmoot = "agent_entmoot.cli:main"
 
 # agentcommons isn't on PyPI yet: pinned to a commit of its repo until it is, then a version.
 [tool.uv.sources]
-agentcommons = { git = "https://github.com/jrkosinski/agent-commons", rev = "8d5ca5f92cedf506c1e71e2c0bea5f6ac19f82c4" }
+agentcommons = { git = "https://github.com/jrkosinski/agent-commons", rev = "e992e9736e6abf29d77ab3fae708f3b84d7e3f1d" }
 
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]

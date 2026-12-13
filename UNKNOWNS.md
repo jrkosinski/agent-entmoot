@@ -3,11 +3,14 @@
 What building this uncovered and didn't settle, by date. An entry leaves once a decision record or
 a change answers it.
 
-## 2026-12-13
+## 2026-12-14
 
-- **A Claude Code turn is an empty span.** agent-commons' claude backend doesn't pass the trace on,
-  so nothing Claude Code does in a turn shows inside it. Claude Code has OpenTelemetry of its own;
-  whether it takes a parent span from its environment is untested
+- **Claude Code's spans under a parent nobody sent.** With no provider of the moot's own, Claude
+  Code's spans go under the turn's made-up span, which no collector receives. A collector shows them
+  under a missing parent; the transcript's ids are what join them
+- **A pod under Claude Code goes beside it.** A pod granted to a participant on Claude Code gets the
+  turn's span, so its telemetry sits beside Claude Code's spans rather than under the tool call that
+  asked it (agent-commons UNKNOWNS)
 
 ## 2026-12-12
 

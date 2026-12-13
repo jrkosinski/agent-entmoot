@@ -4,7 +4,12 @@ A turn's agent speaks inside its turn's span, so a backend that passes a trace o
 pod backend does) puts what it calls in the same trace, and the transcript keeps each turn's trace
 and span ids to join them by. Until a program sets up an OpenTelemetry provider the API makes no
 spans of its own, so the moot makes up its ids, in the caller's trace when there is one; once one is
-set up, the ids are the real spans'. Installing the SDK isn't setting one up.
+set up, the ids are the real spans'. Installing the SDK isn't setting one up. Ids made up with no
+caller are sampled as the sampler OTEL_TRACES_SAMPLER names would sample a new trace: the moot
+records nothing itself, and Claude Code records its own spans only under a sampled parent.
+
+The command starts inside the trace TRACEPARENT, TRACESTATE and BAGGAGE name, when the program has
+no span of its own: a Bash command Claude Code runs while its tracing is on has them.
 
 The command sets one up and sends the spans to a collector when the `otel` extra is installed and
 OTEL_EXPORTER_OTLP_ENDPOINT, or OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, says where, unless
@@ -22,8 +27,9 @@ import sys
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
-from opentelemetry import trace
-from opentelemetry.trace import NonRecordingSpan, ProxyTracerProvider, SpanContext
+from opentelemetry import context as otel_context
+from opentelemetry import propagate, trace
+from opentelemetry.trace import NonRecordingSpan, ProxyTracerProvider, SpanContext, TraceFlags
 from opentelemetry.util.types import Attributes, AttributeValue
 
 if TYPE_CHECKING:
@@ -37,6 +43,12 @@ NEEDS_EXTRA = (
     "{endpoint} is set, but sending spans needs the otel extra: pip install 'agent-entmoot[otel]'"
 )
 WRONG_PROTOCOL = "{name} is {protocol}, but the command sends spans over http/protobuf only"
+CARRIED = ("TRACEPARENT", "TRACESTATE", "BAGGAGE")  # a trace in the environment, as W3C names it
+NOT_SAMPLED = (
+    "TRACEPARENT names a trace that isn't sampled, and the moot follows it: it sends no spans, and "
+    "Claude Code records none. Unset TRACEPARENT for a trace of the moot's own"
+)
+ID_RANGE = 1 << 64  # a ratio sampler reads the trace id's low 64 bits
 
 _set_here: SdkTracerProvider | None = None  # the provider _provider set up for the program
 
@@ -58,7 +70,11 @@ def start(using: trace.Tracer, name: str, attributes: Attributes = None) -> trac
     # The API's own tracer gives back the caller's span, or none: neither is this one's.
     span_id = secrets.randbits(64) or 1
     if not parent.is_valid:
-        return NonRecordingSpan(SpanContext(secrets.randbits(128) or 1, span_id, is_remote=False))
+        trace_id = secrets.randbits(128) or 1
+        flags = TraceFlags.SAMPLED if root_sampled(trace_id) else TraceFlags.DEFAULT
+        return NonRecordingSpan(
+            SpanContext(trace_id, span_id, is_remote=False, trace_flags=TraceFlags(flags))
+        )
     # In the caller's trace, sampled or not as the caller's span is, and carrying its state.
     return NonRecordingSpan(
         SpanContext(
@@ -69,6 +85,41 @@ def start(using: trace.Tracer, name: str, attributes: Attributes = None) -> trac
             trace_state=parent.trace_state,
         )
     )
+
+
+def root_sampled(trace_id: int) -> bool:
+    """Whether the sampler OTEL_TRACES_SAMPLER names would sample a new trace with this id.
+
+    A parent-based sampler decides a new trace by its root half. One it doesn't know samples it, as
+    OpenTelemetry's SDK falls back to its default, parent-based always-on.
+    """
+    root = _setting("OTEL_TRACES_SAMPLER").lower().removeprefix("parentbased_")
+    if root == "always_off":
+        return False
+    if root != "traceidratio":
+        return True
+    try:
+        ratio = min(max(float(_setting("OTEL_TRACES_SAMPLER_ARG") or "1"), 0.0), 1.0)
+    except ValueError:
+        ratio = 1.0
+    return trace_id % ID_RANGE < round(ratio * ID_RANGE)
+
+
+def started_in() -> otel_context.Context:
+    """The context the command holds a moot in: the program's, or the trace its environment names.
+
+    A span the program already has is kept. Without one, TRACEPARENT, TRACESTATE and BAGGAGE are
+    read as the program's propagators read them, with a word on stderr when the trace isn't sampled.
+    """
+    current = otel_context.get_current()
+    carrier = {k.lower(): os.environ[k] for k in CARRIED if k in os.environ}
+    if not carrier or trace.get_current_span(current).get_span_context().is_valid:
+        return current
+    found = propagate.extract(carrier, context=current)
+    parent = trace.get_current_span(found).get_span_context()
+    if parent.is_valid and not parent.trace_flags.sampled:
+        sys.stderr.write(NOT_SAMPLED + "\n")
+    return found
 
 
 def ids(span: trace.Span) -> tuple[str, str]:

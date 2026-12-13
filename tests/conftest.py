@@ -37,9 +37,15 @@ def hello() -> Path:
 
 @pytest.fixture(autouse=True)
 def _no_telemetry_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The shell's OpenTelemetry and proxy settings, set aside: the tests set their own."""
+    """The shell's OpenTelemetry, trace and proxy settings, set aside: the tests set their own."""
     import os
 
     for name in list(os.environ):
-        if name.startswith("OTEL_") or name.lower() in {"http_proxy", "https_proxy", "all_proxy"}:
+        if name.startswith("OTEL_") or name.lower() in {
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+            "traceparent",
+            "tracestate",
+        }:
             monkeypatch.delenv(name)

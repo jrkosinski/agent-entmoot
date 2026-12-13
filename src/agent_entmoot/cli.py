@@ -8,10 +8,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from agent_commons import BackendUnavailable, SpecError, UnknownBackend
+from opentelemetry import context as otel_context
 
 from .moot import Outcome, participants_of, run
 from .spec import MootSpecError, read_moot
-from .tracing import exporting
+from .tracing import exporting, started_in
 from .transcript import Record, Transcript, render
 
 CANNOT_RUN = (MootSpecError, SpecError, UnknownBackend, BackendUnavailable, ValueError, OSError)
@@ -42,6 +43,7 @@ def _say(record: Record) -> None:
 
 
 def _run(path: str, out: str | None, turns: int | None, pace: float | None, quiet: bool) -> int:
+    token = otel_context.attach(started_in())
     try:
         spec = read_moot(path)
         transcript = Transcript(Path(out) if out else Path(f"{spec.name}.jsonl"))
@@ -51,6 +53,8 @@ def _run(path: str, out: str | None, turns: int | None, pace: float | None, quie
     except CANNOT_RUN as error:
         print(f"{path}: {error}", file=sys.stderr)
         return 1
+    finally:
+        otel_context.detach(token)
     print(_summary(outcome, transcript.path), file=sys.stderr)
     return 0
 
