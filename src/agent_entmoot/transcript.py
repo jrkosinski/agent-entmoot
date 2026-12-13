@@ -1,8 +1,9 @@
 """The transcript: one JSON object a line, one line a turn, and a Markdown render of it.
 
-Unlike a telemetry log, the transcript holds the text: that's its purpose. Its trace fields use
-OpenTelemetry's names (`trace.id`, `span.id`, `gen_ai.usage.input_tokens`), so a reader that joins
-it to a pod's telemetry by trace id can.
+Unlike a telemetry log, the transcript holds the text: that's its purpose. An action's input and
+result are cut to the moot's `cut_actions_at`, since a tool can return a whole file. Its trace
+fields use OpenTelemetry's names (`trace.id`, `span.id`, `gen_ai.usage.input_tokens`), so a reader
+that joins it to a pod's telemetry by trace id can.
 """
 
 from __future__ import annotations
@@ -56,6 +57,20 @@ class Record:
                 data[own] = data.pop(otel)
         data["actions"] = tuple(data.get("actions", ()))
         return cls(**data)
+
+
+def cut(value: Any, limit: int) -> Any:
+    """A value as the transcript keeps it: whole when its text fits in `limit` characters.
+
+    Text that doesn't fit is cut to its first `limit` characters, with its length after it; any
+    other value is cut as its JSON.
+    """
+    if value is None:
+        return None
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    if len(text) <= limit:
+        return value
+    return f"{text[:limit]}… [{len(text)} characters, cut]"
 
 
 FIELD_NAMES = {

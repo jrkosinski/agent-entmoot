@@ -32,7 +32,10 @@ The moot spec, the round-robin scheduler, the transcript and its render work, wi
 Participants run on any agent-commons backend: scripted, headless Claude Code (`claude`),
 pydantic-ai, or a context pod (`pod`). `examples/hello` runs offline on scripted agents.
 `examples/three-voices` is two agents on Claude Code and one context pod, ten turns: it needs Claude
-Code logged in and a pod of your own, named in `agents/archivist.yaml`.
+Code logged in and a pod of your own, named in `agents/archivist.yaml`. In `examples/the-records`
+an agent on Claude Code is granted a pod as an MCP server by the moot and asks it before answering;
+its calls are the turn's actions. It needs context-pods' `pod-server` on the PATH and a pod of your
+own, named in `moot.yaml`.
 
 ```sh
 agent-entmoot check examples/three-voices/moot.yaml   # asks each backend whether it can run
@@ -73,6 +76,7 @@ stop:
   phrase: Goodbye                 # also once a turn contains this
 on_error: continue                # skip a failed turn; stop, the default, ends the moot there
 failures_in_a_row: 3              # under continue, a participant failing this many running is out
+cut_actions_at: 4000              # characters of an action's input, and of its result, kept
 ```
 
 An unknown key is refused. `agent-entmoot check moot.yaml` loads every participant and says whether
@@ -82,7 +86,9 @@ the moot can run.
 
 Each turn, the next participant gets the whole conversation so far as messages (the host's opening
 first, then every turn by speaker name) and its tools, and answers. The answer is written to the
-transcript and added to the conversation; then the scheduler waits the pace. A participant that
+transcript and added to the conversation; then the scheduler waits the pace. The tool calls it made
+are the turn's actions, written with it, each one's input and result cut to `cut_actions_at`
+characters, since a tool can return a whole file. A participant that
 raises is written as a failed turn, and the moot stops or goes on as `on_error` says. Going on, a
 participant whose turns fail `failures_in_a_row` times running loses its seat: the turn that cost it
 says so in the transcript, and the others go on in the same order. The run ends at the turn limit,

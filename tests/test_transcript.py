@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from agent_entmoot import Record, Transcript, render
+from agent_entmoot.transcript import cut
 
 TURN = Record(
     moot="m",
@@ -71,6 +72,14 @@ def test_render_says_when_a_failed_turn_costs_a_seat() -> None:
 def test_a_turn_that_cost_no_seat_says_nothing_of_seats() -> None:
     assert "unseated" not in json.loads(FAILED.to_json())
     assert Record("m", 1, "t", "s", "x", True, None, (), "haiku").model == "haiku"
+
+
+def test_cut_keeps_what_fits_and_says_what_it_cut() -> None:
+    assert cut(None, 10) is None
+    assert cut("short", 10) == "short"
+    assert cut({"q": "a"}, 10) == {"q": "a"}  # 10 characters as JSON: it fits
+    assert cut("b" * 50, 10) == "bbbbbbbbbb… [50 characters, cut]"
+    assert cut({"q": "ä" * 20}, 10) == '{"q": "äää… [29 characters, cut]'
 
 
 def test_render_marks_a_failed_action() -> None:

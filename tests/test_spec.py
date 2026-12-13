@@ -8,10 +8,11 @@ import pytest
 from agent_commons import Capability
 
 from agent_entmoot import MootSpec, MootSpecError, Participant, Stop, parse_moot, read_moot
-from agent_entmoot.spec import DEFAULT_FAILURES_IN_A_ROW
+from agent_entmoot.spec import DEFAULT_CUT_ACTIONS_AT, DEFAULT_FAILURES_IN_A_ROW
 from conftest import EXAMPLES
 
 WHOLE = "'failures_in_a_row' must be a whole number, one or more"
+CHARACTERS = "'cut_actions_at' must be a whole number of characters, one or more"
 
 MINIMAL = {
     "name": "m",
@@ -34,6 +35,7 @@ def test_minimal_moot_gets_the_defaults() -> None:
     assert spec.pace == 0.0
     assert spec.on_error == "stop"
     assert spec.failures_in_a_row == DEFAULT_FAILURES_IN_A_ROW
+    assert spec.cut_actions_at == DEFAULT_CUT_ACTIONS_AT
 
 
 def test_full_moot_is_read(tmp_path: Path) -> None:
@@ -49,6 +51,7 @@ def test_full_moot_is_read(tmp_path: Path) -> None:
             "stop": {"turns": 9, "phrase": "Goodbye"},
             "on_error": "continue",
             "failures_in_a_row": 2,
+            "cut_actions_at": 500,
         },
         path=tmp_path / "moot.yaml",
     )
@@ -61,6 +64,7 @@ def test_full_moot_is_read(tmp_path: Path) -> None:
     assert spec.stop == Stop(turns=9, phrase="Goodbye")
     assert spec.on_error == "continue"
     assert spec.failures_in_a_row == 2
+    assert spec.cut_actions_at == 500
     assert spec.path == tmp_path / "moot.yaml"
 
 
@@ -92,6 +96,7 @@ def test_full_moot_is_read(tmp_path: Path) -> None:
             for bad in (0, -1, True, "3", 2.5)
         ),
         ({**MINIMAL, "failures_in_a_row": 2}, "'failures_in_a_row' is for on_error: continue"),
+        *(({**MINIMAL, "cut_actions_at": bad}, CHARACTERS) for bad in (0, -1, True, "x", 2.5)),
         (
             {**MINIMAL, "on_error": "stop", "failures_in_a_row": 2},
             "'failures_in_a_row' is for on_error: continue",
@@ -131,6 +136,19 @@ def test_the_three_voices_example_reads() -> None:
     assert moot.stop.turns == 10
     backends = [read_spec(p.agent).backend for p in moot.participants]
     assert backends == ["claude", "claude", "pod"]
+
+
+def test_the_records_example_grants_its_researcher_a_pod() -> None:
+    from agent_commons import read_spec
+    from agent_commons.plugins.claude_code import settings_for
+
+    moot = read_moot(EXAMPLES / "the-records" / "moot.yaml")
+    researcher, skeptic = moot.participants
+    assert skeptic.tools == ()
+    [pod] = researcher.tools
+    assert pod.settings["args"] == [str(EXAMPLES.parents[1] / "my-pod")]  # beside the repo
+    settings = settings_for(read_spec(researcher.agent), researcher.tools)
+    assert settings.allowed_mcp == ("mcp__records__ask",)
 
 
 def test_relative_paths_in_granted_tools_are_the_moots(tmp_path: Path) -> None:

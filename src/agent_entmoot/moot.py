@@ -7,7 +7,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from agent_commons import Agent, BackendUnavailable, Message, SpecError, agent_from
 from agent_commons import load as load_agent
@@ -16,7 +16,7 @@ from opentelemetry.trace import Status, StatusCode
 
 from . import tracing
 from .spec import MootSpec, Participant
-from .transcript import FIELD_NAMES, Record, Transcript
+from .transcript import FIELD_NAMES, Record, Transcript, cut
 
 Loader = Callable[[Path], Agent]
 Sleeper = Callable[[float], None]
@@ -96,6 +96,11 @@ def _record(
     )
 
 
+def _kept(action: dict[str, Any], limit: int) -> dict[str, Any]:
+    """An action as the transcript keeps it: its input and its result cut to the limit."""
+    return {**action, "input": cut(action["input"], limit), "output": cut(action["output"], limit)}
+
+
 def _take(
     spec: MootSpec,
     turn: int,
@@ -124,7 +129,7 @@ def _take(
         seat,
         span,
         text=result.text,
-        actions=tuple(asdict(a) for a in result.actions),
+        actions=tuple(_kept(asdict(a), spec.cut_actions_at) for a in result.actions),
         model=result.model,
         input_tokens=result.usage.input_tokens,
         output_tokens=result.usage.output_tokens,
