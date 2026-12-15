@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
+from types import MappingProxyType
 
-from agent_commons import BackendUnavailable, SpecError, UnknownBackend
+from agent_commons import Agent, BackendUnavailable, SpecError, UnknownBackend, agent_from
+from agent_commons import load as load_agent
 from opentelemetry import context as otel_context
 
 from .moot import Outcome, participants_of, run
-from .spec import MootSpecError, read_moot
+from .spec import MootSpec, MootSpecError, read_moot
 from .tracing import exporting, started_in
 from .transcript import Record, Transcript, render
 
 CANNOT_RUN = (MootSpecError, SpecError, UnknownBackend, BackendUnavailable, ValueError, OSError)
+CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")  # all but tab and newline
 
 
 def _check(path: str) -> int:
@@ -33,13 +38,38 @@ def _check(path: str) -> int:
     return 0
 
 
+def _printable(text: str) -> str:
+    """Text as the terminal gets it: later lines indented, the terminal's codes taken out.
+
+    No turn can then pass for another's line or work the terminal a person may be reading.
+    """
+    return CONTROL.sub("", text).replace("\n", "\n  ")
+
+
 def _say(record: Record) -> None:
-    if record.ok:
-        print(f"[{record.turn}] {record.speaker}: {record.text}")
+    turn = f"[{record.turn}] {_printable(record.speaker)}"
+    if record.ok and record.text:
+        print(f"{turn}: {_printable(record.text)}")
+    elif record.ok:
+        print(f"{turn} passes.")
     elif record.unseated:
-        print(f"[{record.turn}] {record.speaker} failed, and loses its seat: {record.error}")
+        print(f"{turn} failed, and loses its seat: {_printable(record.error or '')}")
     else:
-        print(f"[{record.turn}] {record.speaker} failed: {record.error}")
+        print(f"{turn} failed: {_printable(record.error or '')}")
+
+
+def _printed_for(path: Path) -> Agent:
+    """A participant's agent; a person's is told not to show them the turns this command prints."""
+    agent = load_agent(path)
+    if agent.spec.backend != "human":
+        return agent
+    options = MappingProxyType({**agent.spec.options, "show": False})
+    return agent_from(replace(agent.spec, options=options), using=agent.backend)
+
+
+def _opening(spec: MootSpec) -> Callable[[], None]:
+    """What prints the opening, as turn 0, once the moot is sure to run."""
+    return lambda: print(f"[0] {_printable(spec.host)}: {_printable(spec.opening)}")
 
 
 def _run(path: str, out: str | None, turns: int | None, pace: float | None, quiet: bool) -> int:
@@ -48,8 +78,19 @@ def _run(path: str, out: str | None, turns: int | None, pace: float | None, quie
         spec = read_moot(path)
         transcript = Transcript(Path(out) if out else Path(f"{spec.name}.jsonl"))
         with exporting() as tracer:
-            watch = None if quiet else _say
-            outcome = run(spec, transcript, watch=watch, turns=turns, pace=pace, tracer=tracer)
+            if quiet:
+                outcome = run(spec, transcript, turns=turns, pace=pace, tracer=tracer)
+            else:
+                outcome = run(
+                    spec,
+                    transcript,
+                    load=_printed_for,
+                    watch=_say,
+                    opened=_opening(spec),
+                    turns=turns,
+                    pace=pace,
+                    tracer=tracer,
+                )
     except CANNOT_RUN as error:
         print(f"{path}: {error}", file=sys.stderr)
         return 1

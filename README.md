@@ -18,6 +18,7 @@ agent-entmoot render hello.jsonl
 ```
 
 ```
+[0] host: Say hello, in your own way, and keep it to a sentence.
 [1] greeter: Hello, everyone.
 [2] skeptic: Hello is a claim. Do you have a source?
 [3] bard: Hello, said the morning to the moss.
@@ -30,7 +31,8 @@ agent-entmoot render hello.jsonl
 
 The moot spec, the round-robin scheduler, the transcript and its render work, with a command line.
 Participants run on any agent-commons backend: scripted, headless Claude Code (`claude`),
-pydantic-ai, or a context pod (`pod`). `examples/hello` runs offline on scripted agents.
+pydantic-ai, a context pod (`pod`), or a person at the terminal (`human`). `examples/hello` runs
+offline on scripted agents, and `examples/with-you` seats you beside two agents on Claude Code.
 `examples/three-voices` is two agents on Claude Code and one context pod, ten turns: it needs Claude
 Code logged in and a pod of your own, named in `agents/archivist.yaml`. In `examples/the-records`
 an agent on Claude Code is granted a pod as an MCP server by the moot and asks it before answering;
@@ -103,8 +105,42 @@ outcome = run(read_moot("examples/hello/moot.yaml"), Transcript(Path("hello.json
 outcome.turns, outcome.stopped_by  # 7, "phrase"
 ```
 
-`run` takes `sleep`, `now` and `load` for tests, `watch` for a callback on each turn, `turns`
-and `pace` to override the spec, and `tracer` for the spans.
+`run` takes `sleep`, `now` and `load` for tests, `opened` for a callback once every seat's check
+has passed, `watch` for a callback on each turn, `turns` and `pace` to override the spec, and
+`tracer` for the spans.
+
+The command prints the opening as turn 0 once the moot is sure to run, then each turn as it's
+taken, its later lines indented and the terminal's control codes taken out, so no turn can pass for
+another's line. A turn with nothing said is printed as a pass.
+
+## A Person in the Moot
+
+A participant whose agent runs on agent-commons' `human` backend is a person at the terminal. When
+their turn comes they're shown their brief (the agent's instructions) the first time, asked for
+their turn by name, and type it, ending it with a blank line. A blank line on its own passes. Ctrl-D
+leaves: that turn fails, and so does each later one of theirs, so under `on_error: continue` they
+lose their seat after `failures_in_a_row` and the agents go on. Ctrl-C ends the moot.
+
+```sh
+agent-entmoot run examples/with-you/moot.yaml
+```
+
+```
+[0] host: What's the smallest useful thing to build next for a platform where agents and people...
+[1] builder: I'd build a single shared channel: one append-only log...
+[2] skeptic: Calling this "enough for an afternoon" is a claim without evidence...
+guest, your brief: You're sitting in with a builder and a skeptic. Push either of them, ...
+guest, your turn. A blank line ends it, and one on its own passes.
+Both of you: what would it cost to build, in a day?
+
+[3] guest: Both of you: what would it cost to build, in a day?
+```
+
+The command prints every turn, so it tells a person's seat not to show them the conversation again;
+with `--quiet` the seat shows them what was said since they last spoke instead. The person reads
+standard error and types on standard input, and both have to be a terminal: `check` and `run`
+refuse a moot with a person in it when they aren't. Their name in the conversation is the agent's
+`name`, or the moot's `name:` for the participant.
 
 ## The Trace
 

@@ -189,3 +189,12 @@ def test_granted_tools_with_no_moot_file_stay_as_written() -> None:
         ],
     }
     assert parse_moot(data).participants[0].tools[0].settings["command"] == "./server"
+
+
+def test_the_with_you_example_seats_a_person_beside_two_agents() -> None:
+    from agent_commons import read_spec
+
+    moot = read_moot(EXAMPLES / "with-you" / "moot.yaml")
+    specs = [read_spec(p.agent) for p in moot.participants]
+    assert [s.backend for s in specs] == ["claude", "claude", "human"]
+    assert moot.on_error == "continue"

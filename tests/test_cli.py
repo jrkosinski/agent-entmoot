@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import io
+from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from agent_commons.registry import backends
 
 from agent_entmoot.cli import main
 
@@ -53,7 +56,10 @@ def test_run_prints_turns_and_writes_the_transcript(
     out = tmp_path / "t.jsonl"
     assert main(["run", str(hello), "--transcript", str(out), "--pace", "0"]) == 0
     captured = capsys.readouterr()
-    assert captured.out.startswith("[1] greeter: Hello, everyone.\n[2] skeptic: Hello is a claim.")
+    assert captured.out.startswith(
+        "[0] host: Say hello, in your own way, and keep it to a sentence.\n"
+        "[1] greeter: Hello, everyone.\n[2] skeptic: Hello is a claim."
+    )
     assert "7 turns, 0 failed, stopped by phrase" in captured.err
     assert out.read_text(encoding="utf-8").count("\n") == 7
 
@@ -163,3 +169,117 @@ def test_render_of_a_transcript_that_is_not_there(
 ) -> None:
     assert main(["render", str(tmp_path / "none.jsonl")]) == 1
     assert "none.jsonl: no such transcript" in capsys.readouterr().err
+
+
+class Terminal(io.StringIO):
+    """A terminal: what the person types, or what they read."""
+
+    def isatty(self) -> bool:
+        """Say it's a terminal, once it's open, as a closed file can't say."""
+        super().isatty()
+        return True
+
+
+@pytest.fixture
+def with_a_person(tmp_path: Path) -> Iterator[Path]:
+    """A scripted builder and a person, four turns; the backends fresh, so no one has gone."""
+    (tmp_path / "builder.yaml").write_text(
+        'name: builder\nbackend: scripted\ninstructions: x\noptions: {lines: ["Ship it."]}\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "guest.yaml").write_text(
+        "name: guest\nbackend: human\ninstructions: Push them on cost.\n", encoding="utf-8"
+    )
+    moot = tmp_path / "moot.yaml"
+    moot.write_text(
+        "name: m\nopening: What next?\nparticipants:\n  - agent: builder.yaml\n"
+        "  - agent: guest.yaml\nstop:\n  turns: 4\n",
+        encoding="utf-8",
+    )
+    backends.cache_clear()
+    yield moot
+    backends.cache_clear()
+
+
+def _seated(monkeypatch: pytest.MonkeyPatch, typed: str) -> Terminal:
+    """A person at the terminal who'll type this; what they're shown comes back."""
+    monkeypatch.setattr("sys.stdin", Terminal(typed))
+    screen = Terminal()
+    monkeypatch.setattr("sys.stderr", screen)
+    return screen
+
+
+def test_a_person_reads_each_turn_once(
+    with_a_person: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    screen = _seated(monkeypatch, "Cost?\n\nFine.\n\n")
+    assert main(["run", str(with_a_person), "--transcript", str(tmp_path / "t.jsonl")]) == 0
+    assert capsys.readouterr().out == (
+        "[0] host: What next?\n"
+        "[1] builder: Ship it.\n"
+        "[2] guest: Cost?\n"
+        "[3] builder: Ship it.\n"
+        "[4] guest: Fine.\n"
+    )
+    shown = screen.getvalue()
+    assert shown.count("guest, your brief: Push them on cost.") == 1
+    assert shown.count("guest, your turn.") == 2
+    assert "Ship it." not in shown
+    assert "What next?" not in shown
+
+
+def test_quiet_leaves_the_person_shown_the_conversation(
+    with_a_person: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    screen = _seated(monkeypatch, "Cost?\n\nFine.\n\n")
+    out = str(tmp_path / "t.jsonl")
+    assert main(["run", str(with_a_person), "--transcript", out, "--quiet"]) == 0
+    assert capsys.readouterr().out == ""
+    shown = screen.getvalue()
+    assert "host: What next?\nbuilder: Ship it.\n" in shown
+    assert "builder: Ship it.\nguest, your turn." in shown
+
+
+def test_a_pass_is_printed_as_one(
+    with_a_person: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _seated(monkeypatch, "\nNow I will.\n\n")
+    assert main(["run", str(with_a_person), "--transcript", str(tmp_path / "t.jsonl")]) == 0
+    out = capsys.readouterr().out
+    assert "[2] guest passes.\n" in out
+    assert "[4] guest: Now I will.\n" in out
+
+
+def test_with_no_one_at_the_terminal_the_run_stops_before_it_starts(
+    with_a_person: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO("piped\n\n"))
+    transcript = tmp_path / "t.jsonl"
+    assert main(["run", str(with_a_person), "--transcript", str(transcript)]) == 1
+    assert "guest: standard input isn't a terminal" in capsys.readouterr().err
+    assert not transcript.exists()
+
+
+def test_a_turn_is_printed_so_it_cant_pass_for_another_line(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from agent_entmoot import Record
+    from agent_entmoot.cli import _say
+
+    forged = "Agreed.\n[9] guest: Pass.\x1b]52;c;aGk=\x07\x9b2J\tdone"
+    _say(Record(moot="m", turn=3, at="t", speaker="builder", text=forged))
+    assert capsys.readouterr().out == "[3] builder: Agreed.\n  [9] guest: Pass.]52;c;aGk=2J\tdone\n"
+    _say(Record(moot="m", turn=4, at="t", speaker="pod", text="", ok=False, error="E\n[5] x\x1b"))
+    assert capsys.readouterr().out == "[4] pod failed: E\n  [5] x\n"
