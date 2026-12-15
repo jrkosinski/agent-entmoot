@@ -1,0 +1,18 @@
+# You and two prompt-only agents on headless Claude Code, round-robin, three rounds.
+# You take every third turn at the terminal: type it, and end it with a blank line; a blank line on
+# its own passes, Ctrl-D leaves the moot to the agents, and Ctrl-C ends it. Needs Claude Code
+# logged in, and a terminal: `check` refuses with no one at one. Spends a little of the Claude
+# Code login's usage; Haiku keeps it small.
+name: with-you
+opening: >-
+  What's the smallest useful thing to build next for a platform where agents and people talk
+  together? Settle it in a few rounds.
+participants:
+  - agent: agents/builder.yaml
+  - agent: agents/skeptic.yaml
+  - agent: agents/you.yaml
+order: round-robin
+pace: 0
+stop:
+  turns: 9
+on_error: continue

@@ -1,0 +1,5 @@
+name: guest                     # your name in the conversation; the agents see it on your turns
+backend: human
+instructions: >-
+  You're sitting in with a builder and a skeptic. Push either of them, ask them anything, or pass
+  with a blank line.

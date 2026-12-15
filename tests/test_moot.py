@@ -373,3 +373,28 @@ def test_the_check_is_given_the_tools_the_moot_grants(hello: Path) -> None:
 
     participants_of(spec, load=willing)
     assert backend.checked == [("greeter", tuple(granted)), ("skeptic", ()), ("bard", ())]
+
+
+def test_opened_comes_after_the_checks_and_before_the_first_turn(
+    hello: Path, tmp_path: Path
+) -> None:
+    said: list[str] = []
+    outcome = run(
+        read_moot(hello),
+        Transcript(tmp_path / "t.jsonl"),
+        sleep=lambda _: None,
+        opened=lambda: said.append("opened"),
+        watch=lambda record: said.append(record.speaker),
+        turns=2,
+    )
+    assert said == ["opened", "greeter", "skeptic"]
+    assert outcome.turns == 2
+    said.clear()
+    with pytest.raises(MootCannotRunError):
+        run(
+            read_moot(hello),
+            Transcript(tmp_path / "u.jsonl"),
+            load=_refusing,
+            opened=lambda: said.append("opened"),
+        )
+    assert said == []

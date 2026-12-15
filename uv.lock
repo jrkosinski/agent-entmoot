@@ -55,8 +55,8 @@ workflows = [
 
 [package.metadata]
 requires-dist = [
-    { name = "agentcommons", extras = ["pod"], git = "https://github.com/jrkosinski/agent-commons?rev=e992e9736e6abf29d77ab3fae708f3b84d7e3f1d" },
-    { name = "agentcommons", extras = ["pydantic-ai"], marker = "extra == 'pydantic-ai'", git = "https://github.com/jrkosinski/agent-commons?rev=e992e9736e6abf29d77ab3fae708f3b84d7e3f1d" },
+    { name = "agentcommons", extras = ["pod"], git = "https://github.com/jrkosinski/agent-commons?rev=4229f5f6ed50ba1f89d0c572295d035957fb9b2e" },
+    { name = "agentcommons", extras = ["pydantic-ai"], marker = "extra == 'pydantic-ai'", git = "https://github.com/jrkosinski/agent-commons?rev=4229f5f6ed50ba1f89d0c572295d035957fb9b2e" },
     { name = "opentelemetry-api", specifier = ">=1.46,<2" },
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'otel'", specifier = ">=1.46,<2" },
     { name = "opentelemetry-sdk", marker = "extra == 'otel'", specifier = ">=1.46,<2" },
@@ -85,7 +85,7 @@ workflows = [
 [[package]]
 name = "agentcommons"
 version = "0.0.1"
-source = { git = "https://github.com/jrkosinski/agent-commons?rev=e992e9736e6abf29d77ab3fae708f3b84d7e3f1d#e992e9736e6abf29d77ab3fae708f3b84d7e3f1d" }
+source = { git = "https://github.com/jrkosinski/agent-commons?rev=4229f5f6ed50ba1f89d0c572295d035957fb9b2e#4229f5f6ed50ba1f89d0c572295d035957fb9b2e" }
 dependencies = [
     { name = "opentelemetry-api" },
     { name = "pyyaml" },

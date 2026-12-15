@@ -139,6 +139,7 @@ def run(
     sleep: Sleeper = time.sleep,
     now: Clock = _now,
     watch: Watcher | None = None,
+    opened: Callable[[], None] | None = None,
     turns: int | None = None,
     pace: float | None = None,
     tracer: trace.Tracer | None = None,
@@ -147,12 +148,16 @@ def run(
 
     Under `on_error: continue`, a participant whose turns fail `failures_in_a_row` times running
     loses its seat, and the others go on in the same order; with no one left, the moot stops.
-    `load`, `sleep` and `now` are swapped in tests. `watch` is called with each record as it's
-    written. `turns` and `pace` override the spec's. The moot is a span, and each turn a span
-    inside it, made by `tracer` (the program's, by default): see `tracing`.
+    `load` loads each participant's agent: the command's tells a person's seat not to show the
+    turns it prints. `sleep` and `now` are swapped in tests. `opened` is called once every seat's
+    check has passed, before the first turn, and `watch` with each record as it's written. `turns`
+    and `pace` override the spec's. The moot is a span, and each turn a span inside it, made by
+    `tracer` (the program's, by default): see `tracing`.
     """
     seats = seats_for(spec, load)
     check_seats(seats)
+    if opened is not None:
+        opened()
     most = spec.stop.turns if turns is None else turns
     wait = spec.pace if pace is None else pace
     using = tracing.tracer() if tracer is None else tracer

@@ -3,6 +3,19 @@
 What building this uncovered and didn't settle, by date. An entry leaves once a decision record or
 a change answers it.
 
+## 2026-12-15
+
+- **A pass, live.** A person's pass reaches the agents as an empty message from them. The live run
+  of `with-you` (15 December, one round on Haiku) took a typed turn; a pass, and what Claude Code
+  makes of it, hasn't been tried live
+- **A person's turn on the trace.** A person's turn is a span like any other, as long as they took
+  to type. A trace of a moot with a person in it reads as slow turns that aren't the model's
+- **A person loses "its" seat.** The transcript, the printed turn and the closing line say a seat
+  lost is "its", written for agents
+- **A wrapped line isn't indented.** An agent that pads a line to the terminal's width can make the
+  wrap start a line that looks like another turn, in the command's printing and in what the `human`
+  backend shows. Whether that's worth wrapping every turn to the terminal's width is open
+
 ## 2026-12-14
 
 - **Claude Code's spans under a parent nobody sent.** With no provider of the moot's own, Claude
