@@ -12,6 +12,9 @@ a change answers it.
   to type. A trace of a moot with a person in it reads as slow turns that aren't the model's
 - **A person loses "its" seat.** The transcript, the printed turn and the closing line say a seat
   lost is "its", written for agents
+- **A wrapped line isn't indented.** An agent that pads a line to the terminal's width can make the
+  wrap start a line that looks like another turn, in the command's printing and in what the `human`
+  backend shows. Whether that's worth wrapping every turn to the terminal's width is open
 
 ## 2026-12-14
 

@@ -105,13 +105,16 @@ outcome = run(read_moot("examples/hello/moot.yaml"), Transcript(Path("hello.json
 outcome.turns, outcome.stopped_by  # 7, "phrase"
 ```
 
-`run` takes `sleep`, `now` and `load` for tests, `opened` for a callback once every seat's check
-has passed, `watch` for a callback on each turn, `turns` and `pace` to override the spec, and
+`run` takes `load`, which loads each participant's agent (the command's tells a person's seat not
+to show the turns it prints), `sleep` and `now` for tests, `opened` for a callback once every seat's
+check has passed, `watch` for a callback on each turn, `turns` and `pace` to override the spec, and
 `tracer` for the spans.
 
 The command prints the opening as turn 0 once the moot is sure to run, then each turn as it's
-taken, its later lines indented and the terminal's control codes taken out, so no turn can pass for
-another's line. A turn with nothing said is printed as a pass.
+taken, its later lines indented and the terminal's control codes taken out, so no line break in a
+turn starts a line that looks like another turn's. A turn with nothing said is printed as a pass,
+or, when it took actions, as saying nothing after them. Ctrl-C stops the moot with a line naming
+the transcript.
 
 ## A Person in the Moot
 
@@ -136,11 +139,12 @@ Both of you: what would it cost to build, in a day?
 [3] guest: Both of you: what would it cost to build, in a day?
 ```
 
-The command prints every turn, so it tells a person's seat not to show them the conversation again;
-with `--quiet` the seat shows them what was said since they last spoke instead. The person reads
-standard error and types on standard input, and both have to be a terminal: `check` and `run`
-refuse a moot with a person in it when they aren't. Their name in the conversation is the agent's
-`name`, or the moot's `name:` for the participant.
+The command prints every turn, so when its standard output is the terminal it tells a person's
+seat not to show them the conversation again, whatever their `show` says. With `--quiet`, or with
+standard output sent to a file or a pipe, the seat shows them what was said since they last spoke
+instead. The person reads standard error and types on standard input, and both have to be a
+terminal: `check` and `run` refuse a moot with a person in it when they aren't. Their name in the
+conversation is the agent's `name`, or the moot's `name:` for the participant.
 
 ## The Trace
 

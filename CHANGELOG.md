@@ -13,10 +13,11 @@ its GitHub release notes.
   turn at the terminal, a blank line to end it or, on its own, to pass. `examples/with-you` seats
   you beside two agents on Claude Code
 - The command prints the opening as turn 0, once the moot is sure to run, and a turn with nothing
-  said as a pass. It tells a person's seat not to show the turns it prints, so no one reads them
-  twice
-- The command prints a turn's later lines indented and its control characters taken out, so a turn
-  can't pass for another's line or work the terminal
+  said as a pass, or as saying nothing after its actions. When its standard output is the terminal,
+  it tells a person's seat not to show the turns it prints, so no one reads them twice
+- The command prints a turn's later lines indented and its control characters taken out, so no line
+  break in a turn starts a line that looks like another's, and no turn works the terminal
+- Ctrl-C stops the moot with a line naming the transcript, exit code 130
 - `run` takes `opened`, called once every seat's check has passed, before the first turn
 - `examples/the-records`: an agent on Claude Code is granted a context pod as an MCP server by the
   moot and asks it before answering, each call one of the turn's actions

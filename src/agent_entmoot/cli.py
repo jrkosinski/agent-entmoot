@@ -9,6 +9,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from types import MappingProxyType
+from typing import TextIO
 
 from agent_commons import Agent, BackendUnavailable, SpecError, UnknownBackend, agent_from
 from agent_commons import load as load_agent
@@ -41,15 +42,19 @@ def _check(path: str) -> int:
 def _printable(text: str) -> str:
     """Text as the terminal gets it: later lines indented, the terminal's codes taken out.
 
-    No turn can then pass for another's line or work the terminal a person may be reading.
+    No line break in a turn can then start a line that looks like another turn's, and no turn can
+    work the terminal a person may be reading. A line the terminal wraps isn't indented.
     """
     return CONTROL.sub("", text).replace("\n", "\n  ")
 
 
 def _say(record: Record) -> None:
     turn = f"[{record.turn}] {_printable(record.speaker)}"
+    acted = len(record.actions)
     if record.ok and record.text:
         print(f"{turn}: {_printable(record.text)}")
+    elif record.ok and acted:
+        print(f"{turn} said nothing, after {acted} action{'s' if acted > 1 else ''}.")
     elif record.ok:
         print(f"{turn} passes.")
     elif record.unseated:
@@ -58,10 +63,20 @@ def _say(record: Record) -> None:
         print(f"{turn} failed: {_printable(record.error or '')}")
 
 
+def _terminal(stream: TextIO | None) -> bool:
+    try:
+        return stream is not None and stream.isatty()
+    except (ValueError, OSError):  # closed
+        return False
+
+
 def _printed_for(path: Path) -> Agent:
-    """A participant's agent; a person's is told not to show them the turns this command prints."""
+    """A participant's agent; a person's is told not to show them the turns this command prints.
+
+    A `show` that isn't true or false is left for the backend's check to refuse.
+    """
     agent = load_agent(path)
-    if agent.spec.backend != "human":
+    if agent.spec.backend != "human" or not isinstance(agent.spec.options.get("show", True), bool):
         return agent
     options = MappingProxyType({**agent.spec.options, "show": False})
     return agent_from(replace(agent.spec, options=options), using=agent.backend)
@@ -74,6 +89,7 @@ def _opening(spec: MootSpec) -> Callable[[], None]:
 
 def _run(path: str, out: str | None, turns: int | None, pace: float | None, quiet: bool) -> int:
     token = otel_context.attach(started_in())
+    transcript: Transcript | None = None
     try:
         spec = read_moot(path)
         transcript = Transcript(Path(out) if out else Path(f"{spec.name}.jsonl"))
@@ -84,7 +100,8 @@ def _run(path: str, out: str | None, turns: int | None, pace: float | None, quie
                 outcome = run(
                     spec,
                     transcript,
-                    load=_printed_for,
+                    # A person reads the printed turns only when they reach the terminal.
+                    load=_printed_for if _terminal(sys.stdout) else load_agent,
                     watch=_say,
                     opened=_opening(spec),
                     turns=turns,
@@ -94,6 +111,10 @@ def _run(path: str, out: str | None, turns: int | None, pace: float | None, quie
     except CANNOT_RUN as error:
         print(f"{path}: {error}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        kept = f"; transcript {transcript.path}" if transcript is not None else ""
+        print(f"stopped by Ctrl-C{kept}", file=sys.stderr)
+        return 130
     finally:
         otel_context.detach(token)
     print(_summary(outcome, transcript.path), file=sys.stderr)

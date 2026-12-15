@@ -11,6 +11,7 @@ import pytest
 from agent_commons.registry import backends
 
 from agent_entmoot.cli import main
+from conftest import EXAMPLES
 
 
 def test_check_names_the_participants(hello: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -210,14 +211,13 @@ def _seated(monkeypatch: pytest.MonkeyPatch, typed: str) -> Terminal:
 
 
 def test_a_person_reads_each_turn_once(
-    with_a_person: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    with_a_person: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     screen = _seated(monkeypatch, "Cost?\n\nFine.\n\n")
+    printed = Terminal()
+    monkeypatch.setattr("sys.stdout", printed)
     assert main(["run", str(with_a_person), "--transcript", str(tmp_path / "t.jsonl")]) == 0
-    assert capsys.readouterr().out == (
+    assert printed.getvalue() == (
         "[0] host: What next?\n"
         "[1] builder: Ship it.\n"
         "[2] guest: Cost?\n"
@@ -283,3 +283,68 @@ def test_a_turn_is_printed_so_it_cant_pass_for_another_line(
     assert capsys.readouterr().out == "[3] builder: Agreed.\n  [9] guest: Pass.]52;c;aGk=2J\tdone\n"
     _say(Record(moot="m", turn=4, at="t", speaker="pod", text="", ok=False, error="E\n[5] x\x1b"))
     assert capsys.readouterr().out == "[4] pod failed: E\n  [5] x\n"
+
+
+def test_with_the_turns_printed_elsewhere_the_person_is_shown_them_by_the_seat(
+    with_a_person: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    screen = _seated(monkeypatch, "Cost?\n\nFine.\n\n")
+    assert main(["run", str(with_a_person), "--transcript", str(tmp_path / "t.jsonl")]) == 0
+    assert "[1] builder: Ship it." in capsys.readouterr().out  # into a file, say
+    shown = screen.getvalue()
+    assert "host: What next?\nbuilder: Ship it.\nguest, your turn." in shown
+
+
+def test_a_bad_show_is_refused_by_run_as_by_check(
+    with_a_person: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    guest = with_a_person.parent / "guest.yaml"
+    guest.write_text(guest.read_text(encoding="utf-8") + "options: {show: 'no'}\n", "utf-8")
+    screen = _seated(monkeypatch, "Cost?\n\n")
+    monkeypatch.setattr("sys.stdout", Terminal())
+    assert main(["check", str(with_a_person)]) == 1
+    assert main(["run", str(with_a_person), "--transcript", str(tmp_path / "t.jsonl")]) == 1
+    assert screen.getvalue().count("'options.show' is true or false") == 2
+
+
+def test_ctrl_c_ends_the_moot_with_a_line_and_no_traceback(
+    with_a_person: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Interrupted(Terminal):
+        def readline(self, size: int | None = -1, /) -> str:  # type: ignore[override]
+            """Ctrl-C, pressed while the person is asked."""
+            del size
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr("sys.stdin", Interrupted())
+    screen = Terminal()
+    monkeypatch.setattr("sys.stderr", screen)
+    monkeypatch.setattr("sys.stdout", Terminal())
+    transcript = tmp_path / "t.jsonl"
+    assert main(["run", str(with_a_person), "--transcript", str(transcript)]) == 130
+    assert screen.getvalue().endswith(f"stopped by Ctrl-C; transcript {transcript}\n")
+    assert transcript.read_text(encoding="utf-8").count("\n") == 1  # the builder's turn
+
+
+def test_a_turn_with_actions_and_nothing_said_isnt_a_pass(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from agent_entmoot import Record
+    from agent_entmoot.cli import _say
+
+    acted = ({"tool": "ask", "input": "x", "output": "y", "ok": True},) * 2
+    _say(Record(moot="m", turn=4, at="t", speaker="researcher", text="", actions=acted))
+    assert capsys.readouterr().out == "[4] researcher said nothing, after 2 actions.\n"
+    _say(Record(moot="m", turn=5, at="t", speaker="researcher", text="", actions=acted[:1]))
+    assert capsys.readouterr().out == "[5] researcher said nothing, after 1 action.\n"
+
+
+def test_the_readme_and_the_docstring_say_the_command_loads_through_load() -> None:
+    from agent_entmoot import moot
+
+    readme = (EXAMPLES.parent / "README.md").read_text(encoding="utf-8")
+    assert "`load` for tests" not in readme
+    assert "`load`, `sleep` and `now` are swapped in tests" not in (moot.run.__doc__ or "")
