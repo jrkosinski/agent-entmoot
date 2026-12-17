@@ -24,7 +24,7 @@ import contextlib
 import os
 import secrets
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING
 
 from opentelemetry import context as otel_context
@@ -61,10 +61,15 @@ def tracer() -> trace.Tracer:
     return trace.get_tracer(NAME)
 
 
-def start(using: trace.Tracer, name: str, attributes: Attributes = None) -> trace.Span:
+def start(
+    using: trace.Tracer,
+    name: str,
+    attributes: Attributes = None,
+    links: Sequence[trace.Link] = (),
+) -> trace.Span:
     """A span in the current one's trace, with ids of its own even when no provider makes spans."""
     parent = trace.get_current_span().get_span_context()
-    span = using.start_span(name, attributes=attributes)
+    span = using.start_span(name, attributes=attributes, links=links)
     made = span.get_span_context()
     if made.is_valid and made.span_id != parent.span_id:
         return span
@@ -122,6 +127,15 @@ def started_in() -> otel_context.Context:
     if parent.is_valid and not parent.trace_flags.sampled:
         sys.stderr.write(NOT_SAMPLED + "\n")
     return found
+
+
+def link_to(trace_id: str, span_id: str) -> list[trace.Link]:
+    """A link to the span with these hex ids, as a transcript keeps them; none if they're not."""
+    try:
+        context = SpanContext(int(trace_id, 16), int(span_id, 16), is_remote=True)
+    except ValueError:
+        return []
+    return [trace.Link(context)] if context.is_valid else []
 
 
 def ids(span: trace.Span) -> tuple[str, str]:

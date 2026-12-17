@@ -558,3 +558,25 @@ def test_the_command_sends_its_moot_under_the_trace_its_environment_names(
     [record] = Transcript(out)
     assert record.trace_id == PARENT_TRACE
     assert bytes.fromhex(PARENT_SPAN) in sent  # the moot's span names it as its parent
+
+
+def test_a_resumed_moot_is_a_trace_of_its_own_linked_to_the_last_turn(
+    hello: Path, tmp_path: Path, spans: tuple[trace.Tracer, InMemorySpanExporter]
+) -> None:
+    tracer, exporter = spans
+    transcript = Transcript(tmp_path / "t.jsonl")
+    first = run(read_moot(hello), transcript, turns=2, tracer=tracer)
+    fresh = next(s for s in exporter.get_finished_spans() if s.name == "moot hello")
+    assert "agent_entmoot.resumed_after" not in (fresh.attributes or {})
+    assert not fresh.links
+    last = list(transcript)[-1]
+    exporter.clear()
+    second = run(read_moot(hello), transcript, turns=4, tracer=tracer)
+    moot = next(s for s in exporter.get_finished_spans() if s.name == "moot hello")
+    assert second.trace_id != first.trace_id
+    assert (moot.attributes or {})["agent_entmoot.resumed_after"] == 2
+    [link] = moot.links
+    assert (
+        trace.format_trace_id(link.context.trace_id),
+        trace.format_span_id(link.context.span_id),
+    ) == (last.trace_id, last.span_id)

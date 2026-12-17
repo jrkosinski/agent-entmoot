@@ -9,6 +9,12 @@ its GitHub release notes.
 
 ### Added
 
+- A moot goes on from its transcript: run it again and it picks up after the last turn written,
+  with the conversation so far, the turns numbered on and the turn limit counting them all. A
+  participant added since takes their place, one removed stays in the conversation, every seat is
+  open again, and a moot ended at its phrase stays ended. The command shows the opening and the last
+  round, says where it resumed, and `check` says when a run would go on. `run` takes `resumed`, and
+  a resumed moot's span links to the last turn's
 - A person can take a seat, on agent-commons' `human` backend: shown their brief, asked for each
   turn at the terminal, a blank line to end it or, on its own, to pass. `examples/with-you` seats
   you beside two agents on Claude Code
@@ -43,6 +49,8 @@ its GitHub release notes.
 
 ### Changed
 
+- The transcript's default place is beside the moot file, named for the moot; it had been the
+  current directory, where a run from anywhere else missed it
 - agentcommons is pinned at the commit where a Claude Code participant joins its turn's trace, and
   a stdio server whose command isn't a program is refused at `check`. Before it, the pin was where
   its pydantic-ai backend starts MCP servers over stdio and a server's `env` can name this process's

@@ -14,7 +14,7 @@ transcript that renders as Markdown.
 ```sh
 pip install agent-entmoot
 agent-entmoot run examples/hello/moot.yaml
-agent-entmoot render hello.jsonl
+agent-entmoot render examples/hello/hello.jsonl
 ```
 
 ```
@@ -24,7 +24,7 @@ agent-entmoot render hello.jsonl
 [3] bard: Hello, said the morning to the moss.
 ...
 [7] greeter: Good talking to you all. Goodbye.
-7 turns, 0 failed, stopped by phrase; transcript hello.jsonl
+7 turns, 0 failed, stopped by phrase; transcript examples/hello/hello.jsonl
 ```
 
 ## Status
@@ -43,7 +43,7 @@ that won't start, so try `pod-server <folder>` once first.
 ```sh
 agent-entmoot check examples/three-voices/moot.yaml   # asks each backend whether it can run
 agent-entmoot run examples/three-voices/moot.yaml
-agent-entmoot render three-voices.jsonl -o three-voices.md
+agent-entmoot render examples/three-voices/three-voices.jsonl -o three-voices.md
 ```
 
 `check` loads every participant's agent and runs its backend's own check, with the tools the moot
@@ -107,14 +107,33 @@ outcome.turns, outcome.stopped_by  # 7, "phrase"
 
 `run` takes `load`, which loads each participant's agent (the command's tells a person's seat not
 to show the turns it prints), `sleep` and `now` for tests, `opened` for a callback once every seat's
-check has passed, `watch` for a callback on each turn, `turns` and `pace` to override the spec, and
-`tracer` for the spans.
+check has passed, `resumed` for one with the turns the transcript already held, `watch` for a
+callback on each turn, `turns` and `pace` to override the spec, and `tracer` for the spans.
 
 The command prints the opening as turn 0 once the moot is sure to run, then each turn as it's
 taken, its later lines indented and the terminal's control codes taken out, so no line break in a
 turn starts a line that looks like another turn's. A turn with nothing said is printed as a pass,
 or, when it took actions, as saying nothing after them. Ctrl-C stops the moot with a line naming
 the transcript.
+
+## Going On From the Transcript
+
+A moot whose transcript already holds turns goes on from it: stop one with Ctrl-C, run it again
+later, and it picks up after the last turn written. The transcript goes beside the moot file, named
+for the moot (`examples/hello/hello.jsonl`), or where `--transcript` says; starting over means
+moving or removing it. `check` says when a run would go on, and from how many turns.
+
+The conversation is the opening and every turn in the transcript, and the turns are numbered on
+from its last. The moot is the moot file as it is now: a participant added since takes their place
+in the order, one removed stays in the conversation as it was, and the next turn goes to whoever
+follows the last speaker still in the moot. Every seat is open again, including one lost to
+failures. The turn limit counts the whole conversation, so a moot that reached it says nothing was
+left to take until the limit is raised; one that ended at its phrase stays ended. A transcript of
+another moot, or one that can't be read back, is refused before any turn.
+
+The command prints the opening and the last round, one turn per participant, then a line saying
+where it resumed and where the earlier turns are, and goes on. Each run is a trace of its own: a
+resumed moot's span says the turn it resumed after and links to the last turn's span.
 
 ## A Person in the Moot
 

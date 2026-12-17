@@ -15,7 +15,7 @@ from agent_commons import Agent, BackendUnavailable, SpecError, UnknownBackend, 
 from agent_commons import load as load_agent
 from opentelemetry import context as otel_context
 
-from .moot import Outcome, participants_of, run
+from .moot import Outcome, earlier_turns, participants_of, run
 from .spec import MootSpec, MootSpecError, read_moot
 from .tracing import exporting, started_in
 from .transcript import Record, Transcript, render
@@ -24,17 +24,33 @@ CANNOT_RUN = (MootSpecError, SpecError, UnknownBackend, BackendUnavailable, Valu
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")  # all but tab and newline
 
 
+def _beside(path: str, spec: MootSpec) -> Path:
+    """Where a moot's transcript goes when none is named: beside the moot file, by its name."""
+    return Path(path).parent / f"{spec.name}.jsonl"
+
+
+def _turns(count: int) -> str:
+    return f"{count} turn{'' if count == 1 else 's'}"
+
+
 def _check(path: str) -> int:
     """Read the moot, load its agents and ask each backend whether it can run them."""
     try:
         spec = read_moot(path)
         names = participants_of(spec)
+        transcript = Transcript(_beside(path, spec))
+        earlier = earlier_turns(spec, transcript)
     except CANNOT_RUN as error:
         print(f"{path}: {error}", file=sys.stderr)
         return 1
+    going_on = ""
+    if earlier:
+        going_on = (
+            f"; {transcript.path} has {_turns(earlier[-1].turn)}, and a run goes on from there"
+        )
     print(
         f"{spec.name}: {', '.join(names)}; {spec.order}, pace {spec.pace:g}s, "
-        f"at most {spec.stop.turns} turns"
+        f"at most {spec.stop.turns} turns{going_on}"
     )
     return 0
 
@@ -82,6 +98,25 @@ def _printed_for(path: Path) -> Agent:
     return agent_from(replace(agent.spec, options=options), using=agent.backend)
 
 
+def _resumed(spec: MootSpec, transcript: Path) -> Callable[[Sequence[Record]], None]:
+    """What prints the last round of the turns already taken, and where the rest are."""
+
+    def recap(earlier: Sequence[Record]) -> None:
+        shown = earlier[-len(spec.participants) :]
+        for record in shown:
+            _say(record)
+        said = f"resumed after turn {earlier[-1].turn}"
+        hidden = earlier[: len(earlier) - len(shown)]
+        if hidden:
+            first, last = hidden[0].turn, hidden[-1].turn
+            where = f"turn {first} is" if first == last else f"turns {first} to {last} are"
+            said += f"; {where} in {transcript}"
+        sys.stdout.flush()
+        print(said, file=sys.stderr)
+
+    return recap
+
+
 def _opening(spec: MootSpec) -> Callable[[], None]:
     """What prints the opening, as turn 0, once the moot is sure to run."""
     return lambda: print(f"[0] {_printable(spec.host)}: {_printable(spec.opening)}")
@@ -92,7 +127,7 @@ def _run(path: str, out: str | None, turns: int | None, pace: float | None, quie
     transcript: Transcript | None = None
     try:
         spec = read_moot(path)
-        transcript = Transcript(Path(out) if out else Path(f"{spec.name}.jsonl"))
+        transcript = Transcript(Path(out) if out else _beside(path, spec))
         with exporting() as tracer:
             if quiet:
                 outcome = run(spec, transcript, turns=turns, pace=pace, tracer=tracer)
@@ -104,6 +139,7 @@ def _run(path: str, out: str | None, turns: int | None, pace: float | None, quie
                     load=_printed_for if _terminal(sys.stdout) else load_agent,
                     watch=_say,
                     opened=_opening(spec),
+                    resumed=_resumed(spec, transcript.path),
                     turns=turns,
                     pace=pace,
                     tracer=tracer,
@@ -112,25 +148,33 @@ def _run(path: str, out: str | None, turns: int | None, pace: float | None, quie
         print(f"{path}: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        kept = f"; transcript {transcript.path}" if transcript is not None else ""
+        kept = ""
+        if transcript is not None:
+            kept = f"; transcript {transcript.path}, and running the moot again goes on from it"
         print(f"stopped by Ctrl-C{kept}", file=sys.stderr)
         return 130
     finally:
         otel_context.detach(token)
     print(_summary(outcome, transcript.path), file=sys.stderr)
+    if outcome.resumed_after and outcome.turns == outcome.resumed_after:
+        more = "raise the turn limit, or " if outcome.stopped_by == "turns" else ""
+        print(
+            f"Nothing was left to take: {more}move the transcript to start over.", file=sys.stderr
+        )
     return 0
 
 
 def _summary(outcome: Outcome, transcript: Path) -> str:
-    """The run's closing line: how many turns, how many failed, who lost a seat, why it stopped."""
+    """The run's closing line: the turns, the failed, who lost a seat, why it ended, any resume."""
     lost = ""
     if outcome.unseated:
         names = outcome.unseated
         who = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
         lost = f", {who} lost {'its seat' if len(names) == 1 else 'their seats'}"
+    resumed = f", resumed after turn {outcome.resumed_after}" if outcome.resumed_after else ""
     return (
-        f"{outcome.turns} turns, {outcome.failed} failed{lost}, stopped by {outcome.stopped_by}; "
-        f"transcript {transcript}"
+        f"{_turns(outcome.turns)}, {outcome.failed} failed{lost}, stopped by {outcome.stopped_by}"
+        f"{resumed}; transcript {transcript}"
     )
 
 
@@ -156,7 +200,11 @@ def parser() -> argparse.ArgumentParser:
     check.add_argument("moot", help="the moot file")
     run_ = commands.add_parser("run", help="hold the moot, printing each turn")
     run_.add_argument("moot", help="the moot file")
-    run_.add_argument("--transcript", help="where the JSONL goes (default: <name>.jsonl here)")
+    run_.add_argument(
+        "--transcript",
+        help="where the JSONL goes, and what a run goes on from (default: <name>.jsonl beside the "
+        "moot file)",
+    )
     run_.add_argument("--turns", type=int, help="at most this many turns, overriding the spec")
     run_.add_argument("--pace", type=float, help="seconds between turns, overriding the spec")
     run_.add_argument("--quiet", action="store_true", help="don't print the turns")
