@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -570,3 +571,94 @@ def test_resumed_is_given_the_earlier_turns_after_opened(hello: Path, tmp_path: 
         resumed=resumed,
     )
     assert calls == ["opened", [1, 2]]
+
+
+def test_a_moot_stopped_by_a_failed_turn_gives_that_turn_back(tmp_path: Path) -> None:
+    spec = _scripted_moot(tmp_path, ["a", "b", "c"])
+    transcript = Transcript(tmp_path / "t.jsonl")
+
+    def b_fails(path: Path) -> Agent:
+        return failing_loader(path) if path.name == "b.yaml" else load(path)
+
+    assert run(spec, transcript, load=b_fails).stopped_by == "error"
+    run(spec, transcript, turns=4)
+    assert [(r.speaker, r.ok) for r in transcript] == [
+        ("a", True),
+        ("b", False),
+        ("b", True),
+        ("c", True),
+    ]
+
+
+def test_going_on_after_a_failed_turn_the_order_moves_on(tmp_path: Path) -> None:
+    spec = _scripted_moot(tmp_path, ["a", "b", "c"], "on_error: continue\n")
+    transcript = Transcript(tmp_path / "t.jsonl")
+
+    def b_fails(path: Path) -> Agent:
+        return failing_loader(path) if path.name == "b.yaml" else load(path)
+
+    run(spec, transcript, turns=2, load=b_fails)
+    run(spec, transcript, turns=3)
+    assert [r.speaker for r in transcript] == ["a", "b", "c"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("trace.id", None),
+        ("span.id", 7),
+        ("turn", "1"),
+        ("turn", True),
+        ("moot", None),
+        ("speaker", None),
+        ("text", None),
+        ("ok", "yes"),
+    ],
+)
+def test_a_line_of_the_wrong_kinds_is_refused(
+    hello: Path, tmp_path: Path, field: str, value: object
+) -> None:
+    import json
+
+    good = Transcript(tmp_path / "good.jsonl")
+    run(read_moot(hello), good, turns=1)
+    line = json.loads((tmp_path / "good.jsonl").read_text(encoding="utf-8"))
+    line[field] = value
+    path = tmp_path / "t.jsonl"
+    path.write_text(json.dumps(line) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"t\.jsonl can't be read back"):
+        run(read_moot(hello), Transcript(path))
+
+
+def test_a_transcript_of_several_conversations_is_refused(hello: Path, tmp_path: Path) -> None:
+    once = tmp_path / "once.jsonl"
+    run(read_moot(hello), Transcript(once), turns=2)
+    twice = tmp_path / "t.jsonl"
+    twice.write_text(once.read_text(encoding="utf-8") * 2, encoding="utf-8")
+    with pytest.raises(ValueError, match=r"t\.jsonl holds more than one conversation"):
+        run(read_moot(hello), Transcript(twice))
+
+
+def test_a_last_line_cut_short_is_refused_with_how_to_go_on(hello: Path, tmp_path: Path) -> None:
+    path = tmp_path / "t.jsonl"
+    run(read_moot(hello), Transcript(path), turns=2)
+    with path.open("a", encoding="utf-8") as file:
+        file.write('{"moot": "hello", "tu')
+    with pytest.raises(ValueError, match=r"t\.jsonl's last line is cut short.*remove it to go on"):
+        run(read_moot(hello), Transcript(path))
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs POSIX permissions")
+def test_a_transcript_that_cant_be_written_is_refused_before_any_turn(
+    hello: Path, tmp_path: Path
+) -> None:
+    folder = tmp_path / "read-only"
+    folder.mkdir()
+    folder.chmod(0o500)
+    heard: list[list[str]] = []
+    try:
+        with pytest.raises(PermissionError):
+            run(read_moot(hello), Transcript(folder / "t.jsonl"), load=_heard(heard))
+    finally:
+        folder.chmod(0o700)
+    assert heard == []

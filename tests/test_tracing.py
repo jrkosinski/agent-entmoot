@@ -575,6 +575,8 @@ def test_a_resumed_moot_is_a_trace_of_its_own_linked_to_the_last_turn(
     moot = next(s for s in exporter.get_finished_spans() if s.name == "moot hello")
     assert second.trace_id != first.trace_id
     assert (moot.attributes or {})["agent_entmoot.resumed_after"] == 2
+    assert (moot.attributes or {})["agent_entmoot.turns"] == 2  # this run's, the trace's own
+    assert (moot.attributes or {})["agent_entmoot.failed"] == 0
     [link] = moot.links
     assert (
         trace.format_trace_id(link.context.trace_id),

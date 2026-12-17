@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 from typing import Literal
 
@@ -133,25 +134,83 @@ def _take(
     )
 
 
+def _sound(record: Record) -> bool:
+    """Whether a record read back has the kinds of values a turn is written with."""
+    named = (record.moot, record.speaker, record.text, record.trace_id, record.span_id)
+    return (
+        isinstance(record.turn, int)
+        and not isinstance(record.turn, bool)
+        and record.turn > 0
+        and isinstance(record.ok, bool)
+        and all(isinstance(value, str) for value in named)
+    )
+
+
 def earlier_turns(spec: MootSpec, transcript: Transcript) -> list[Record]:
-    """The turns the transcript already holds, read back and checked as this moot's."""
-    try:
-        records = list(transcript)
-    except (ValueError, TypeError, KeyError) as error:
-        raise ValueError(
-            f"{transcript.path} can't be read back as a transcript: {error}"
-        ) from error
+    """The turns the transcript already holds, read back and checked as this moot's, in order.
+
+    A line that can't be read back as a turn is refused, and so is a transcript of another moot or
+    of more than one conversation. A last line cut short (a run killed as it wrote) is refused with
+    how to go on: the transcript is what was said, and it isn't edited here.
+    """
+    path = transcript.path
+    if not path.exists():
+        return []
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    records: list[Record] = []
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            record = Record.from_json(line)
+        except (ValueError, TypeError, KeyError, AttributeError) as error:
+            if number == len(lines) and not line.endswith("\n"):
+                raise ValueError(
+                    f"{path}'s last line is cut short, a turn being written when a run was"
+                    " stopped; remove it to go on from the turns before it"
+                ) from error
+            raise ValueError(
+                f"{path} can't be read back as a transcript: line {number}: {error}"
+            ) from error
+        if not _sound(record):
+            raise ValueError(
+                f"{path} can't be read back as a transcript: line {number} isn't a turn as one"
+                " is written"
+            )
+        records.append(record)
     others = sorted({r.moot for r in records} - {spec.name})
     if others:
-        raise ValueError(
-            f"{transcript.path} is the transcript of moot {others[0]!r}, not {spec.name!r}"
-        )
+        raise ValueError(f"{path} is the transcript of moot {others[0]!r}, not {spec.name!r}")
+    for before, after in pairwise(records):
+        if after.turn <= before.turn:
+            raise ValueError(
+                f"{path} holds more than one conversation: turn {after.turn} follows turn"
+                f" {before.turn}, as runs wrote it before a moot went on from its transcript;"
+                " move it to start over"
+            )
     return records
 
 
-def _next_seat(seats: Sequence[Seat], earlier: Sequence[Record]) -> int:
-    """Where the order goes on: after the last speaker still in the moot, else from the top."""
+def ended(spec: MootSpec, earlier: Sequence[Record], most: int) -> StoppedBy | None:
+    """Why a moot with these turns behind it takes no more: its phrase, or its limit; else None."""
+    if not earlier:
+        return None
+    last = earlier[-1]
+    if last.ok and spec.stop.phrase and spec.stop.phrase in last.text:
+        return "phrase"
+    if last.turn >= most:
+        return "turns"
+    return None
+
+
+def _next_seat(spec: MootSpec, seats: Sequence[Seat], earlier: Sequence[Record]) -> int:
+    """Where the order goes on: after the last speaker still in the moot, else from the top.
+
+    A moot that stopped at a failed turn gives that turn back to whoever failed it.
+    """
     names = [s.name for s in seats]
+    if earlier and not earlier[-1].ok and spec.on_error == "stop" and earlier[-1].speaker in names:
+        return names.index(earlier[-1].speaker)
     for record in reversed(earlier):
         if record.speaker in names:
             return (names.index(record.speaker) + 1) % len(names)
@@ -178,8 +237,10 @@ def run(
     opening and every turn it holds, the turns are numbered on from its last, and the turn limit
     counts them all. The moot's participants are the spec's as it is now, with every seat open, and
     the order goes on after the last speaker who is still in it; one who has left stays in the
-    conversation as it was. A moot that ended at its phrase stays ended. A transcript of another
-    moot, or one that can't be read back, is refused before any turn.
+    conversation as it was. A moot stopped at a failed turn gives that turn back to whoever failed
+    it, and one that ended at its phrase stays ended. A transcript of another moot, one that can't
+    be read back or one that can't be written is refused before any turn. The outcome counts the
+    whole conversation; the moot's span, this run's turns.
 
     Under `on_error: continue`, a participant whose turns fail `failures_in_a_row` times running
     loses its seat, and the others go on in the same order; with no one left, the moot stops.
@@ -193,6 +254,7 @@ def run(
     seats = seats_for(spec, load)
     check_seats(seats)
     earlier = earlier_turns(spec, transcript)
+    transcript.ready()
     if opened is not None:
         opened()
     if earlier and resumed is not None:
@@ -202,12 +264,13 @@ def run(
     using = tracing.tracer() if tracer is None else tracer
     messages: list[Message] = [Message(spec.host, spec.opening)]
     messages += [Message(r.speaker, r.text) for r in earlier if r.ok]
-    failed = sum(1 for r in earlier if not r.ok)
+    failed_before = sum(1 for r in earlier if not r.ok)
+    failed = 0
     stopped_by: StoppedBy = "turns"
     before = earlier[-1].turn if earlier else 0
     taken = before
     seated = list(seats)
-    position = _next_seat(seats, earlier)
+    position = _next_seat(spec, seats, earlier)
     in_a_row = dict.fromkeys((s.name for s in seats), 0)
     unseated: list[str] = []
     attributes: tracing.TurnAttributes = {"agent_entmoot.moot": spec.name}
@@ -215,10 +278,10 @@ def run(
     if earlier:
         attributes["agent_entmoot.resumed_after"] = before
         links = tracing.link_to(earlier[-1].trace_id, earlier[-1].span_id)
-    last = earlier[-1] if earlier else None
-    if last is not None and last.ok and spec.stop.phrase and spec.stop.phrase in last.text:
-        stopped_by = "phrase"
-        most = before  # ended at its phrase: no turns left to take
+    done = ended(spec, earlier, most)
+    if done is not None:
+        stopped_by = done
+        most = before  # no turns left to take
     moot = tracing.start(using, f"moot {spec.name}", attributes, links)
     with trace.use_span(moot, end_on_exit=True):
         for turn in range(before + 1, most + 1):
@@ -261,7 +324,7 @@ def run(
                 break
             if turn < most and wait > 0:
                 sleep(wait)
-        moot.set_attribute("agent_entmoot.turns", taken)
+        moot.set_attribute("agent_entmoot.turns", taken - before)  # this run's: its trace's own
         moot.set_attribute("agent_entmoot.failed", failed)
         moot.set_attribute("agent_entmoot.stopped_by", stopped_by)
         if unseated:
@@ -273,7 +336,7 @@ def run(
     trace_id, _ = tracing.ids(moot)
     return Outcome(
         turns=taken,
-        failed=failed,
+        failed=failed_before + failed,
         stopped_by=stopped_by,
         trace_id=trace_id,
         unseated=tuple(unseated),

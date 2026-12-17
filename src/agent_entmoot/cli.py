@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from collections.abc import Callable, Sequence
@@ -15,7 +16,7 @@ from agent_commons import Agent, BackendUnavailable, SpecError, UnknownBackend, 
 from agent_commons import load as load_agent
 from opentelemetry import context as otel_context
 
-from .moot import Outcome, earlier_turns, participants_of, run
+from .moot import Outcome, earlier_turns, ended, participants_of, run
 from .spec import MootSpec, MootSpecError, read_moot
 from .tracing import exporting, started_in
 from .transcript import Record, Transcript, render
@@ -33,21 +34,42 @@ def _turns(count: int) -> str:
     return f"{count} turn{'' if count == 1 else 's'}"
 
 
-def _check(path: str) -> int:
+def _writable(path: Path) -> bool:
+    """Whether the file can be written, or made in the nearest folder there is on its way."""
+    if path.exists():
+        return os.access(path, os.W_OK)
+    folder = path.parent
+    while not folder.exists() and folder != folder.parent:
+        folder = folder.parent
+    return os.access(folder, os.W_OK)
+
+
+def _going_on(spec: MootSpec, transcript: Path, earlier: Sequence[Record]) -> str:
+    """What check says of the turns a run would go on from."""
+    if not earlier:
+        return ""
+    has = f"; {transcript} has {_turns(earlier[-1].turn)}"
+    done = ended(spec, earlier, spec.stop.turns)
+    if done == "phrase":
+        return f"{has} and ended at its phrase: move it to start over"
+    if done == "turns":
+        return f"{has}, its turn limit: raise the limit, or move it to start over"
+    return f"{has}, and a run goes on from there"
+
+
+def _check(path: str, out: str | None) -> int:
     """Read the moot, load its agents and ask each backend whether it can run them."""
     try:
         spec = read_moot(path)
         names = participants_of(spec)
-        transcript = Transcript(_beside(path, spec))
+        transcript = Transcript(Path(out) if out else _beside(path, spec))
         earlier = earlier_turns(spec, transcript)
+        if not _writable(transcript.path):
+            raise ValueError(f"{transcript.path} can't be written")
     except CANNOT_RUN as error:
         print(f"{path}: {error}", file=sys.stderr)
         return 1
-    going_on = ""
-    if earlier:
-        going_on = (
-            f"; {transcript.path} has {_turns(earlier[-1].turn)}, and a run goes on from there"
-        )
+    going_on = _going_on(spec, transcript.path, earlier)
     print(
         f"{spec.name}: {', '.join(names)}; {spec.order}, pace {spec.pace:g}s, "
         f"at most {spec.stop.turns} turns{going_on}"
@@ -150,7 +172,10 @@ def _run(path: str, out: str | None, turns: int | None, pace: float | None, quie
     except KeyboardInterrupt:
         kept = ""
         if transcript is not None:
-            kept = f"; transcript {transcript.path}, and running the moot again goes on from it"
+            again = f" with --transcript {transcript.path}" if out else ""
+            kept = (
+                f"; transcript {transcript.path}, and running the moot again{again} goes on from it"
+            )
         print(f"stopped by Ctrl-C{kept}", file=sys.stderr)
         return 130
     finally:
@@ -198,6 +223,9 @@ def parser() -> argparse.ArgumentParser:
         "check", help="read a moot, load its participants and ask each backend whether it can run"
     )
     check.add_argument("moot", help="the moot file")
+    check.add_argument(
+        "--transcript", help="the transcript a run would go on from (default: as run's)"
+    )
     run_ = commands.add_parser("run", help="hold the moot, printing each turn")
     run_.add_argument("moot", help="the moot file")
     run_.add_argument(
@@ -205,7 +233,12 @@ def parser() -> argparse.ArgumentParser:
         help="where the JSONL goes, and what a run goes on from (default: <name>.jsonl beside the "
         "moot file)",
     )
-    run_.add_argument("--turns", type=int, help="at most this many turns, overriding the spec")
+    run_.add_argument(
+        "--turns",
+        type=int,
+        help="at most this many turns in the conversation, the transcript's turns included, "
+        "overriding the spec",
+    )
     run_.add_argument("--pace", type=float, help="seconds between turns, overriding the spec")
     run_.add_argument("--quiet", action="store_true", help="don't print the turns")
     rend = commands.add_parser("render", help="write a transcript as Markdown")
@@ -218,7 +251,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line. Returns the exit code."""
     args = parser().parse_args(argv)
     if args.command == "check":
-        return _check(args.moot)
+        return _check(args.moot, args.transcript)
     if args.command == "run":
         return _run(args.moot, args.transcript, args.turns, args.pace, args.quiet)
     return _render(args.transcript, args.out)

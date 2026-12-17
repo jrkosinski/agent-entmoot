@@ -121,15 +121,20 @@ the transcript.
 A moot whose transcript already holds turns goes on from it: stop one with Ctrl-C, run it again
 later, and it picks up after the last turn written. The transcript goes beside the moot file, named
 for the moot (`examples/hello/hello.jsonl`), or where `--transcript` says; starting over means
-moving or removing it. `check` says when a run would go on, and from how many turns.
+moving or removing it. Two moot files in one folder with one `name` are one conversation, sharing a
+transcript: give each moot its own name. `check` takes `--transcript` as `run` does, and says
+whether a run would go on, from how many turns, or that the moot has ended.
 
 The conversation is the opening and every turn in the transcript, and the turns are numbered on
 from its last. The moot is the moot file as it is now: a participant added since takes their place
 in the order, one removed stays in the conversation as it was, and the next turn goes to whoever
-follows the last speaker still in the moot. Every seat is open again, including one lost to
-failures. The turn limit counts the whole conversation, so a moot that reached it says nothing was
-left to take until the limit is raised; one that ended at its phrase stays ended. A transcript of
-another moot, or one that can't be read back, is refused before any turn.
+follows the last speaker still in the moot; a moot stopped at a failed turn gives that turn back to
+whoever failed it. Every seat is open again, including one lost to failures. The turn limit,
+`--turns` included, counts the whole conversation, so a moot that reached it says nothing was left
+to take until the limit is raised; one that ended at its phrase stays ended. A transcript of another
+moot or of more than one conversation, one that can't be read back, and one that can't be written
+are refused before any turn. A last line cut short, by a run killed as it wrote, is refused with how
+to go on: remove that line.
 
 The command prints the opening and the last round, one turn per participant, then a line saying
 where it resumed and where the earlier turns are, and goes on. Each run is a trace of its own: a

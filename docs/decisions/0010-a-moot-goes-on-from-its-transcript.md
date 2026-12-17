@@ -11,8 +11,10 @@ for the moot. Starting over is moving or removing the transcript.
 
 The moot is the moot file as it is now. A participant added since takes their place in the order;
 one removed stays in the conversation as it was; the next turn goes to whoever follows the last
-speaker still in the moot. Every seat is open again. A moot that ended at its phrase stays ended. A
-transcript of another moot, or one that can't be read back, is refused before any turn.
+speaker still in the moot, except that a moot stopped at a failed turn gives that turn back to
+whoever failed it. Every seat is open again. A moot that ended at its phrase stays ended. A
+transcript of another moot or of more than one conversation, one that can't be read back, and one
+that can't be written are refused before any turn.
 
 ## Why
 
@@ -30,7 +32,19 @@ transcript of another moot, or one that can't be read back, is refused before an
   one's turns stay what they were
 - Seats lost to failures open again: the failures were that run's, and a person back at the
   terminal or a pod brought back up should have their turn. A seat that keeps failing loses it
-  again after `failures_in_a_row`
+  again after `failures_in_a_row`. For the same reason, a moot that `on_error: stop` ended at a
+  failed turn gives that turn back to whoever failed it; under `continue` a failure was one turn of
+  the conversation, and the order had moved on (the review of PR #10)
+- The transcript is read back strictly: a line of the wrong kinds, the turns of another moot, or
+  turns numbered from 1 again (several conversations, as runs wrote them before this) are refused,
+  since going on from them would hand the agents a conversation that never happened. A last line
+  cut short is refused with how to go on; the program doesn't edit what was written (the review of
+  PR #10)
+- A moot's folder that can't be written is found before the first turn is spent, at the check and
+  at the start of the run (the review of PR #10)
+- The moot's `name` names its conversation: two moot files in one folder with one name share a
+  transcript. Telling them apart would take the moot file's path in the transcript; the README says
+  to give each moot its own name (the review of PR #10)
 - A flag to start fresh was considered and left out: it would be a second way to lose a transcript
   by accident
 - John's call, 17 December: on a resume the command shows the opening and the last round, one turn
@@ -38,7 +52,7 @@ transcript of another moot, or one that can't be read back, is refused before an
   names it
 - Each run is a trace of its own, as each run is a process of its own. The resumed moot's span says
   the turn it resumed after, with a link to the last turn's span, so a reader can go from one trace
-  to the one before
+  to the one before. Its turns and failures are that run's
 
 ## Consequences
 

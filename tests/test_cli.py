@@ -17,8 +17,8 @@ from agent_entmoot.cli import main
 from conftest import EXAMPLES
 
 
-def test_check_names_the_participants(hello: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["check", str(hello)]) == 0
+def test_check_names_the_participants(hello_here: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["check", str(hello_here)]) == 0
     out = capsys.readouterr().out
     assert out == "hello: greeter, skeptic, bard; round-robin, pace 0s, at most 9 turns\n"
 
@@ -71,7 +71,9 @@ def test_run_prints_turns_and_writes_the_transcript(
 @pytest.fixture
 def hello_here(tmp_path: Path) -> Path:
     """A copy of the hello example, so its transcript is written beside the copy."""
-    shutil.copytree(EXAMPLES / "hello", tmp_path / "hello")
+    shutil.copytree(
+        EXAMPLES / "hello", tmp_path / "hello", ignore=shutil.ignore_patterns("*.jsonl")
+    )
     return tmp_path / "hello" / "moot.yaml"
 
 
@@ -157,6 +159,70 @@ def test_check_says_a_run_would_go_on_from_the_transcript(
     out = capsys.readouterr().out
     transcript = hello_here.parent / "hello.jsonl"
     assert out.endswith(f"; {transcript} has 3 turns, and a run goes on from there\n")
+
+
+def test_check_says_when_the_transcript_has_ended_the_moot(
+    hello_here: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["run", str(hello_here), "--quiet"]) == 0
+    capsys.readouterr()
+    assert main(["check", str(hello_here)]) == 0
+    transcript = hello_here.parent / "hello.jsonl"
+    assert capsys.readouterr().out.endswith(
+        f"; {transcript} has 7 turns and ended at its phrase: move it to start over\n"
+    )
+    hello_here.write_text(
+        hello_here.read_text(encoding="utf-8").replace("turns: 9", "turns: 7"), encoding="utf-8"
+    )
+    transcript.write_text(
+        "".join(transcript.read_text(encoding="utf-8").splitlines(keepends=True)[:7]).replace(
+            "Goodbye", "Bye"
+        ),
+        encoding="utf-8",
+    )
+    assert main(["check", str(hello_here)]) == 0
+    assert capsys.readouterr().out.endswith(
+        f"; {transcript} has 7 turns, its turn limit: raise the limit, or move it to start over\n"
+    )
+
+
+def test_check_takes_the_transcript_a_run_would(
+    hello_here: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    elsewhere = tmp_path / "runs" / "h.jsonl"
+    assert (
+        main(["run", str(hello_here), "--turns", "2", "--quiet", "--transcript", str(elsewhere)])
+        == 0
+    )
+    capsys.readouterr()
+    assert main(["check", str(hello_here), "--transcript", str(elsewhere)]) == 0
+    assert capsys.readouterr().out.endswith(
+        f"; {elsewhere} has 2 turns, and a run goes on from there\n"
+    )
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs POSIX permissions")
+def test_check_refuses_a_transcript_that_cant_be_written(
+    hello_here: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hello_here.parent.chmod(0o500)
+    try:
+        assert main(["check", str(hello_here)]) == 1
+    finally:
+        hello_here.parent.chmod(0o700)
+    assert "hello.jsonl can't be written" in capsys.readouterr().err
+
+
+def test_turns_says_it_counts_the_whole_conversation(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["run", "--help"])
+    assert "the transcript's turns included" in " ".join(capsys.readouterr().out.split())
+
+
+def test_every_example_line_fits_the_width() -> None:
+    for path in sorted(EXAMPLES.glob("*/**/*.yaml")):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            assert len(line) <= 100, f"{path.relative_to(EXAMPLES)}:{number}"
 
 
 def test_another_moots_transcript_is_refused_by_the_command(
@@ -425,7 +491,8 @@ def test_ctrl_c_ends_the_moot_with_a_line_and_no_traceback(
     transcript = tmp_path / "t.jsonl"
     assert main(["run", str(with_a_person), "--transcript", str(transcript)]) == 130
     assert screen.getvalue().endswith(
-        f"stopped by Ctrl-C; transcript {transcript}, and running the moot again goes on from it\n"
+        f"stopped by Ctrl-C; transcript {transcript}, and running the moot again with --transcript"
+        f" {transcript} goes on from it\n"
     )
     assert transcript.read_text(encoding="utf-8").count("\n") == 1  # the builder's turn
 
