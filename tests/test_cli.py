@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import os
+import threading
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -348,3 +350,41 @@ def test_the_readme_and_the_docstring_say_the_command_loads_through_load() -> No
     readme = (EXAMPLES.parent / "README.md").read_text(encoding="utf-8")
     assert "`load` for tests" not in readme
     assert "`load`, `sleep` and `now` are swapped in tests" not in (moot.run.__doc__ or "")
+
+
+def test_a_person_who_lets_the_wait_run_out_passes_and_keeps_their_seat(
+    with_a_person: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pty = pytest.importorskip("pty")
+    (with_a_person.parent / "guest.yaml").write_text(
+        "name: guest\nbackend: human\ninstructions: Push them on cost.\noptions: {wait: 0.2}\n",
+        encoding="utf-8",
+    )
+    keys, terminal = pty.openpty()
+    reader = os.fdopen(terminal, encoding="utf-8")
+    monkeypatch.setattr("sys.stdin", reader)
+    screen = Terminal()
+    monkeypatch.setattr("sys.stderr", screen)
+    done = threading.Event()
+
+    def guard() -> None:
+        """Type a turn every 2 seconds: a wait that isn't kept takes them, and the test fails."""
+        while not done.wait(2):
+            os.write(keys, b"Too late.\n\n")
+
+    guarding = threading.Thread(target=guard)
+    guarding.start()
+    try:
+        assert main(["run", str(with_a_person), "--transcript", str(tmp_path / "t.jsonl")]) == 0
+    finally:
+        done.set()
+        guarding.join()
+        reader.close()
+        os.close(keys)
+    out = capsys.readouterr().out
+    assert "[2] guest passes.\n" in out
+    assert "[4] guest passes.\n" in out
+    assert screen.getvalue().count("guest: no line in 0.2 seconds; your turn passes") == 2

@@ -3,6 +3,15 @@
 What building this uncovered and didn't settle, by date. An entry leaves once a decision record or
 a change answers it.
 
+## 2026-12-17
+
+- **A person who has walked away.** A turn that runs out on the wait is a pass, and passes never
+  cost a seat, so a moot asks a person who has left at every turn of theirs and waits out the clock
+  each time. Whether timed-out passes in a row should take the seat, as failures do, waits for a
+  moot where the wait adds up
+- **A pass by the clock looks like a chosen one.** Both print as a pass, are recorded as an empty
+  turn, and reach the agents as an empty message: agent-commons' `Turn` doesn't say which it was
+
 ## 2026-12-15
 
 - **A pass, live.** A person's pass reaches the agents as an empty message from them. The live run
