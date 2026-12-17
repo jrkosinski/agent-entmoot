@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import threading
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -367,9 +368,20 @@ def test_a_person_who_lets_the_wait_run_out_passes_and_keeps_their_seat(
     monkeypatch.setattr("sys.stdin", reader)
     screen = Terminal()
     monkeypatch.setattr("sys.stderr", screen)
+    done = threading.Event()
+
+    def guard() -> None:
+        """Type a turn every 2 seconds: a wait that isn't kept takes them, and the test fails."""
+        while not done.wait(2):
+            os.write(keys, b"Too late.\n\n")
+
+    guarding = threading.Thread(target=guard)
+    guarding.start()
     try:
         assert main(["run", str(with_a_person), "--transcript", str(tmp_path / "t.jsonl")]) == 0
     finally:
+        done.set()
+        guarding.join()
         reader.close()
         os.close(keys)
     out = capsys.readouterr().out
