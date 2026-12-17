@@ -124,6 +124,12 @@ their turn by name, and type it, ending it with a blank line. A blank line on it
 leaves: that turn fails, and so does each later one of theirs, so under `on_error: continue` they
 lose their seat after `failures_in_a_row` and the agents go on. Ctrl-C ends the moot.
 
+With `options.wait` on the person's agent, they have that many seconds to send a first line, or the
+turn passes and the moot goes on; once a first line is in, they have as long as they need. A turn
+that runs out is a pass, never a failure: the person keeps their seat and is asked again at their
+next turn, and a moot whose person has walked away spends the wait on each of their turns. The
+example's guest has one.
+
 ```sh
 agent-entmoot run examples/with-you/moot.yaml
 ```
@@ -133,7 +139,7 @@ agent-entmoot run examples/with-you/moot.yaml
 [1] builder: I'd build a single shared channel: one append-only log...
 [2] skeptic: Calling this "enough for an afternoon" is a claim without evidence...
 guest, your brief: You're sitting in with a builder and a skeptic. Push either of them, ...
-guest, your turn. A blank line ends it, and one on its own passes.
+guest, your turn. A blank line ends it, and one on its own passes. Send your first line within ...
 Both of you: what would it cost to build, in a day?
 
 [3] guest: Both of you: what would it cost to build, in a day?

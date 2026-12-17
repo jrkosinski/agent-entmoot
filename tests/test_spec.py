@@ -198,3 +198,4 @@ def test_the_with_you_example_seats_a_person_beside_two_agents() -> None:
     specs = [read_spec(p.agent) for p in moot.participants]
     assert [s.backend for s in specs] == ["claude", "claude", "human"]
     assert moot.on_error == "continue"
+    assert specs[2].options["wait"] > 0

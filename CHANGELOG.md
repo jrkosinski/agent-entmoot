@@ -12,6 +12,8 @@ its GitHub release notes.
 - A person can take a seat, on agent-commons' `human` backend: shown their brief, asked for each
   turn at the terminal, a blank line to end it or, on its own, to pass. `examples/with-you` seats
   you beside two agents on Claude Code
+- A person's seat can set a wait (agent-commons' `options.wait`): a first line not sent in time and
+  the turn passes, the moot going on without them. The `with-you` example's guest has one
 - The command prints the opening as turn 0, once the moot is sure to run, and a turn with nothing
   said as a pass, or as saying nothing after its actions. When its standard output is the terminal,
   it tells a person's seat not to show the turns it prints, so no one reads them twice
