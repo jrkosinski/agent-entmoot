@@ -3,8 +3,9 @@
 # its own passes, and so does a turn whose first line isn't sent within your wait (agents/you.yaml):
 # a short first line stops the clock, and then you have as long as you need. On Windows, take the
 # wait out: its console can't be watched for one. Ctrl-D leaves the moot to the agents, and Ctrl-C
-# ends it. Needs Claude Code logged in, and a terminal: `check` refuses with no one at one. Spends a
-# little of the Claude Code login's usage; Haiku keeps it small.
+# stops it; running it again goes on from its transcript, with-you.jsonl beside this file. Needs
+# Claude Code logged in, and a terminal: `check` refuses with no one at one. Spends a little of the
+# Claude Code login's usage; Haiku keeps it small.
 name: with-you
 opening: >-
   What's the smallest useful thing to build next for a platform where agents and people talk

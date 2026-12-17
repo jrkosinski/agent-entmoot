@@ -5,6 +5,12 @@ a change answers it.
 
 ## 2026-12-17
 
+- **The opening isn't in the transcript.** A resumed moot starts its conversation with the moot
+  file's opening as it is now. An opening changed since rewrites the start of what the agents are
+  given, and the transcript can't say what the first run asked. A turn 0 in the transcript would
+  hold it, and change what reads it
+- **Two runs of one moot at once.** Both append to one transcript, both numbering on from what was
+  there when they began. Nothing locks it
 - **A person who has walked away.** A turn that runs out on the wait is a pass, and passes never
   cost a seat, so a moot asks a person who has left at every turn of theirs and waits out the clock
   each time. Whether timed-out passes in a row should take the seat, as failures do, waits for a

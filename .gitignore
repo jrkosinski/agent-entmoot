@@ -21,7 +21,9 @@ htmlcov/
 # Secrets
 .env
 
-# What the examples write where they're run from: transcripts quote what the agents said
+# What the examples write: transcripts quote what the agents said. They go beside the moot file;
+# the root's are from before they did.
 /*.jsonl
+/examples/**/*.jsonl
 /hello.md
 /three-voices.md

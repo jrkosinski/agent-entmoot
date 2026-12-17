@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import shutil
 import threading
 from collections.abc import Iterator
 from dataclasses import replace
@@ -16,8 +17,8 @@ from agent_entmoot.cli import main
 from conftest import EXAMPLES
 
 
-def test_check_names_the_participants(hello: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["check", str(hello)]) == 0
+def test_check_names_the_participants(hello_here: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["check", str(hello_here)]) == 0
     out = capsys.readouterr().out
     assert out == "hello: greeter, skeptic, bard; round-robin, pace 0s, at most 9 turns\n"
 
@@ -67,15 +68,177 @@ def test_run_prints_turns_and_writes_the_transcript(
     assert out.read_text(encoding="utf-8").count("\n") == 7
 
 
-def test_run_quiet_and_default_transcript_path(
-    hello: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.fixture
+def hello_here(tmp_path: Path) -> Path:
+    """A copy of the hello example, so its transcript is written beside the copy."""
+    shutil.copytree(
+        EXAMPLES / "hello", tmp_path / "hello", ignore=shutil.ignore_patterns("*.jsonl")
+    )
+    return tmp_path / "hello" / "moot.yaml"
+
+
+def test_run_quiet_and_the_transcript_beside_the_moot_file(
+    hello_here: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.chdir(tmp_path)
-    assert main(["run", str(hello), "--quiet", "--turns", "2"]) == 0
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    assert main(["run", str(hello_here), "--quiet", "--turns", "2"]) == 0
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "2 turns" in captured.err
-    assert (tmp_path / "hello.jsonl").exists()
+    assert f"transcript {hello_here.parent / 'hello.jsonl'}" in captured.err
+    assert (hello_here.parent / "hello.jsonl").exists()
+    assert list(elsewhere.iterdir()) == []
+
+
+def _numbers(out: str) -> list[str]:
+    return [line.split("]")[0] + "]" for line in out.splitlines() if line.startswith("[")]
+
+
+def test_a_second_run_goes_on_and_shows_the_last_round_first(
+    hello_here: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["run", str(hello_here), "--turns", "4"]) == 0
+    capsys.readouterr()
+    assert main(["run", str(hello_here)]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith("[0] host: Say hello, in your own way")
+    assert _numbers(captured.out) == ["[0]", "[2]", "[3]", "[4]", "[5]", "[6]", "[7]"]
+    transcript = hello_here.parent / "hello.jsonl"
+    assert f"resumed after turn 4; turn 1 is in {transcript}\n" in captured.err
+    assert (
+        f"7 turns, 0 failed, stopped by phrase, resumed after turn 4; transcript {transcript}"
+        in (captured.err)
+    )
+
+
+def test_a_resume_with_every_turn_shown_says_only_where_it_resumed(
+    hello_here: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["run", str(hello_here), "--turns", "2", "--quiet"]) == 0
+    assert main(["run", str(hello_here), "--turns", "3"]) == 0
+    captured = capsys.readouterr()
+    assert _numbers(captured.out) == ["[0]", "[1]", "[2]", "[3]"]
+    assert "resumed after turn 2\n" in captured.err
+
+
+def test_a_finished_moot_says_nothing_was_left_to_take(
+    hello_here: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["run", str(hello_here), "--quiet"]) == 0
+    capsys.readouterr()
+    assert main(["run", str(hello_here)]) == 0
+    captured = capsys.readouterr()
+    assert _numbers(captured.out) == ["[0]", "[5]", "[6]", "[7]"]
+    assert captured.err.endswith("Nothing was left to take: move the transcript to start over.\n")
+    assert main(["run", str(hello_here.parent / "moot.yaml"), "--turns", "7", "--quiet"]) == 0
+    assert "move the transcript to start over" in capsys.readouterr().err
+
+
+def test_a_moot_stopped_at_its_turn_limit_can_be_given_more(
+    hello_here: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["run", str(hello_here), "--turns", "2", "--quiet"]) == 0
+    assert main(["run", str(hello_here), "--turns", "2", "--quiet"]) == 0
+    assert capsys.readouterr().err.endswith(
+        "Nothing was left to take: raise the turn limit, or move the transcript to start over.\n"
+    )
+
+
+def test_check_says_a_run_would_go_on_from_the_transcript(
+    hello_here: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["check", str(hello_here)]) == 0
+    assert "transcript" not in capsys.readouterr().out
+    assert main(["run", str(hello_here), "--turns", "3", "--quiet"]) == 0
+    assert main(["check", str(hello_here)]) == 0
+    out = capsys.readouterr().out
+    transcript = hello_here.parent / "hello.jsonl"
+    assert out.endswith(f"; {transcript} has 3 turns, and a run goes on from there\n")
+
+
+def test_check_says_when_the_transcript_has_ended_the_moot(
+    hello_here: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["run", str(hello_here), "--quiet"]) == 0
+    capsys.readouterr()
+    assert main(["check", str(hello_here)]) == 0
+    transcript = hello_here.parent / "hello.jsonl"
+    assert capsys.readouterr().out.endswith(
+        f"; {transcript} has 7 turns and ended at its phrase: move it to start over\n"
+    )
+    hello_here.write_text(
+        hello_here.read_text(encoding="utf-8").replace("turns: 9", "turns: 7"), encoding="utf-8"
+    )
+    transcript.write_text(
+        "".join(transcript.read_text(encoding="utf-8").splitlines(keepends=True)[:7]).replace(
+            "Goodbye", "Bye"
+        ),
+        encoding="utf-8",
+    )
+    assert main(["check", str(hello_here)]) == 0
+    assert capsys.readouterr().out.endswith(
+        f"; {transcript} has 7 turns, its turn limit: raise the limit, or move it to start over\n"
+    )
+
+
+def test_check_takes_the_transcript_a_run_would(
+    hello_here: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    elsewhere = tmp_path / "runs" / "h.jsonl"
+    assert (
+        main(["run", str(hello_here), "--turns", "2", "--quiet", "--transcript", str(elsewhere)])
+        == 0
+    )
+    capsys.readouterr()
+    assert main(["check", str(hello_here), "--transcript", str(elsewhere)]) == 0
+    assert capsys.readouterr().out.endswith(
+        f"; {elsewhere} has 2 turns, and a run goes on from there\n"
+    )
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs POSIX permissions")
+def test_check_refuses_a_transcript_that_cant_be_written(
+    hello_here: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hello_here.parent.chmod(0o500)
+    try:
+        assert main(["check", str(hello_here)]) == 1
+    finally:
+        hello_here.parent.chmod(0o700)
+    assert "hello.jsonl can't be written" in capsys.readouterr().err
+
+
+def test_turns_says_it_counts_the_whole_conversation(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["run", "--help"])
+    assert "the transcript's turns included" in " ".join(capsys.readouterr().out.split())
+
+
+def test_every_example_line_fits_the_width() -> None:
+    for path in sorted(EXAMPLES.glob("*/**/*.yaml")):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            assert len(line) <= 100, f"{path.relative_to(EXAMPLES)}:{number}"
+
+
+def test_another_moots_transcript_is_refused_by_the_command(
+    hello_here: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    other = tmp_path / "other.jsonl"
+    assert (
+        main(["run", str(hello_here), "--turns", "1", "--quiet", "--transcript", str(other)]) == 0
+    )
+    renamed = hello_here.parent / "renamed.yaml"
+    renamed.write_text(
+        hello_here.read_text(encoding="utf-8").replace("name: hello", "name: renamed"),
+        encoding="utf-8",
+    )
+    assert main(["run", str(renamed), "--quiet", "--transcript", str(other)]) == 1
+    assert "is the transcript of moot 'hello', not 'renamed'" in capsys.readouterr().err
 
 
 def test_run_reports_a_bad_moot(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -327,7 +490,10 @@ def test_ctrl_c_ends_the_moot_with_a_line_and_no_traceback(
     monkeypatch.setattr("sys.stdout", Terminal())
     transcript = tmp_path / "t.jsonl"
     assert main(["run", str(with_a_person), "--transcript", str(transcript)]) == 130
-    assert screen.getvalue().endswith(f"stopped by Ctrl-C; transcript {transcript}\n")
+    assert screen.getvalue().endswith(
+        f"stopped by Ctrl-C; transcript {transcript}, and running the moot again with --transcript"
+        f" {transcript} goes on from it\n"
+    )
     assert transcript.read_text(encoding="utf-8").count("\n") == 1  # the builder's turn
 
 

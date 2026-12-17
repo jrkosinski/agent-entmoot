@@ -109,6 +109,12 @@ class Transcript:
     def __init__(self, path: Path) -> None:
         self.path = path
 
+    def ready(self) -> None:
+        """Make sure it can be written before any turn is spent on it: OSError if it can't."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a", encoding="utf-8"):
+            pass
+
     def append(self, record: Record) -> None:
         """Add one turn, flushed before returning."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
