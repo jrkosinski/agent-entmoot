@@ -1,0 +1,522 @@
+"""The bench: a local page that runs a moot, shows its turns as they're taken, and seats a person."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from agent_entmoot import ui
+from agent_entmoot.cli import main
+from agent_entmoot.transcript import Record
+
+Event = dict[str, Any]
+
+
+def _write(path: Path, text: str) -> Path:
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def with_you(tmp_path: Path) -> Path:
+    """A moot of two scripted agents and a person, who has a wait of their own."""
+    _write(
+        tmp_path / "builder.yaml",
+        "name: builder\nbackend: scripted\ninstructions: Build.\n"
+        "options: {lines: ['Ship it.', 'Ship it again.', 'Done.']}\n",
+    )
+    _write(
+        tmp_path / "skeptic.yaml",
+        "name: skeptic\nbackend: scripted\ninstructions: Doubt.\n"
+        "options: {lines: ['Prove it.', 'Still no.', 'Fine.']}\n",
+    )
+    _write(
+        tmp_path / "you.yaml",
+        "name: guest\nbackend: human\ninstructions: Push them on cost.\noptions: {wait: 30}\n",
+    )
+    return _write(
+        tmp_path / "moot.yaml",
+        "name: with-you\nopening: What next?\npace: 0\nstop: {turns: 6}\non_error: continue\n"
+        "participants:\n  - agent: builder.yaml\n  - agent: skeptic.yaml\n  - agent: you.yaml\n",
+    )
+
+
+def _events(bench: ui.Bench) -> list[Event]:
+    return bench.events()
+
+
+def _until(bench: ui.Bench, found: Callable[[list[Event]], bool], within: float = 5) -> list[Event]:
+    """The bench's events once `found` holds of them; fails the test if it doesn't in time."""
+    end = time.monotonic() + within
+    while time.monotonic() < end:
+        events = _events(bench)
+        if found(events):
+            return events
+        time.sleep(0.01)
+    raise AssertionError(f"not in time; the events: {_events(bench)}")
+
+
+def _kinds(events: list[Event]) -> list[str]:
+    return [e["kind"] for e in events]
+
+
+def _asked(events: list[Event]) -> bool:
+    return any(e["kind"] == "asking" for e in events)
+
+
+def _over(events: list[Event]) -> bool:
+    return any(e["kind"] in {"ended", "stopped", "refused", "failed"} for e in events)
+
+
+def _turns(events: list[Event]) -> list[Event]:
+    return [e["record"] for e in events if e["kind"] == "turn"]
+
+
+@pytest.fixture
+def bench() -> Iterator[ui.Bench]:
+    held = ui.Bench()
+    yield held
+    held.stop()
+    held.join(5)
+
+
+def test_loading_a_moot_shows_who_is_in_it(bench: ui.Bench, with_you: Path) -> None:
+    assert bench.load(str(with_you)) is None
+    (loaded,) = _events(bench)
+    assert loaded["kind"] == "loaded"
+    assert loaded["moot"] == "with-you"
+    assert loaded["opening"] == "What next?"
+    assert loaded["participants"] == [
+        {"name": "builder", "person": False},
+        {"name": "skeptic", "person": False},
+        {"name": "guest", "person": True, "wait": 30},
+    ]
+    assert loaded["turns"] == []
+    assert loaded["transcript"] == str(with_you.parent / "with-you.jsonl")
+
+
+def test_loading_a_moot_shows_the_turns_its_transcript_holds(
+    bench: ui.Bench, hello_copy: Path
+) -> None:
+    bench.start(str(hello_copy))
+    _until(bench, _over)
+    bench.join(5)
+    bench.load(str(hello_copy))
+    loaded = _events(bench)[-1]
+    assert [t["speaker"] for t in loaded["turns"]][:3] == ["greeter", "skeptic", "bard"]
+    assert "ended at its phrase" in loaded["going_on"]
+
+
+def test_loading_refuses_a_moot_that_cannot_run(bench: ui.Bench, tmp_path: Path) -> None:
+    moot = _write(
+        tmp_path / "moot.yaml",
+        "name: m\nopening: x\nparticipants: [{agent: missing.yaml}]\nstop: {turns: 1}\n",
+    )
+    refusal = bench.load(str(moot))
+    assert refusal is not None
+    assert "missing.yaml" in refusal
+    assert _events(bench)[-1] == {"kind": "refused", "error": refusal}
+
+
+def test_loading_refuses_a_person_with_a_bad_wait(bench: ui.Bench, with_you: Path) -> None:
+    _write(with_you.parent / "you.yaml", "name: guest\nbackend: human\ninstructions: x\n"
+           "options: {wait: -1}\n")
+    refusal = bench.load(str(with_you))
+    assert refusal is not None
+    assert "guest: 'options.wait' is a number of seconds above zero" in refusal
+
+
+def test_loading_refuses_an_option_a_person_does_not_take(bench: ui.Bench, with_you: Path) -> None:
+    _write(with_you.parent / "you.yaml", "name: guest\nbackend: human\ninstructions: x\n"
+           "options: {colour: red}\n")
+    refusal = bench.load(str(with_you))
+    assert refusal is not None
+    assert "guest: unknown option 'colour'" in refusal
+
+
+def test_a_person_at_the_page_is_not_refused_for_want_of_a_terminal(
+    bench: ui.Bench, with_you: Path
+) -> None:
+    # The terminal's backend refuses when standard input isn't one, as under pytest.
+    assert main(["check", str(with_you)]) == 1
+    assert bench.load(str(with_you)) is None
+
+
+def test_opening_a_transcript_reads_its_turns(bench: ui.Bench, hello_copy: Path) -> None:
+    bench.start(str(hello_copy))
+    _until(bench, _over)
+    bench.join(5)
+    transcript = hello_copy.parent / "hello.jsonl"
+    assert bench.load(str(transcript)) is None
+    opened = _events(bench)[-1]
+    assert opened["kind"] == "transcript"
+    assert opened["path"] == str(transcript)
+    assert opened["turns"][0]["text"] == "Hello, everyone."
+
+
+def test_opening_a_transcript_refuses_one_that_cannot_be_read(
+    bench: ui.Bench, tmp_path: Path
+) -> None:
+    bad = _write(tmp_path / "bad.jsonl", "not json\n")
+    refusal = bench.load(str(bad))
+    assert refusal is not None
+    assert "line 1" in refusal
+
+
+def test_loading_a_file_that_is_not_there(bench: ui.Bench, tmp_path: Path) -> None:
+    refusal = bench.load(str(tmp_path / "nowhere.yaml"))
+    assert refusal is not None
+
+
+def test_a_run_shows_each_turn_as_it_is_taken(bench: ui.Bench, hello_copy: Path) -> None:
+    assert bench.start(str(hello_copy)) is None
+    events = _until(bench, _over)
+    kinds = _kinds(events)
+    assert kinds[0] == "opened"
+    assert kinds[-1] == "ended"
+    assert events[-1]["summary"].startswith("7 turns, 0 failed, stopped by phrase")
+    turns = _turns(events)
+    assert [t["turn"] for t in turns] == list(range(1, 8))
+    assert turns[0] == {**turns[0], "speaker": "greeter", "text": "Hello, everyone.", "ok": True}
+    # each agent's turn is announced before it's taken
+    first = kinds.index("turn")
+    assert events[first - 1] == {"kind": "speaking", "name": "greeter"}
+    lines = (hello_copy.parent / "hello.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [Record.from_json(line).turn for line in lines] == list(range(1, 8))
+
+
+def test_a_run_can_take_fewer_turns_and_another_pace(bench: ui.Bench, hello_copy: Path) -> None:
+    assert bench.start(str(hello_copy), turns=2, pace=0) is None
+    events = _until(bench, _over)
+    assert [t["turn"] for t in _turns(events)] == [1, 2]
+
+
+def test_a_second_run_is_refused_while_one_is_going(bench: ui.Bench, with_you: Path) -> None:
+    assert bench.start(str(with_you)) is None
+    _until(bench, _asked)
+    assert bench.start(str(with_you)) == "a moot is already running; stop it first"
+
+
+def test_a_run_of_a_moot_that_cannot_run_is_refused(bench: ui.Bench, tmp_path: Path) -> None:
+    moot = _write(
+        tmp_path / "moot.yaml",
+        "name: m\nopening: x\nparticipants: [{agent: missing.yaml}]\nstop: {turns: 1}\n",
+    )
+    assert bench.start(str(moot)) is None  # refused in the run, as the command's run is
+    events = _until(bench, _over)
+    assert events[-1]["kind"] == "refused"
+    assert "missing.yaml" in events[-1]["error"]
+
+
+def test_the_person_is_asked_with_their_brief_and_the_time_left(
+    bench: ui.Bench, with_you: Path
+) -> None:
+    bench.start(str(with_you))
+    events = _until(bench, _asked)
+    asking = events[-1]
+    assert asking["name"] == "guest"
+    assert asking["brief"] == "Push them on cost."
+    assert 29 < asking["left"] <= 30
+
+
+def test_the_time_left_counts_down_when_read_again(bench: ui.Bench, with_you: Path) -> None:
+    bench.start(str(with_you))
+    first = _until(bench, _asked)[-1]["left"]
+    time.sleep(0.05)
+    again = _events(bench)[-1]["left"]
+    assert again < first
+
+
+def test_a_person_with_no_wait_has_no_clock(bench: ui.Bench, with_you: Path) -> None:
+    _write(with_you.parent / "you.yaml", "name: guest\nbackend: human\ninstructions: x\n")
+    bench.start(str(with_you))
+    assert _until(bench, _asked)[-1]["left"] is None
+
+
+def test_sending_is_refused_when_it_is_not_their_turn(bench: ui.Bench, with_you: Path) -> None:
+    assert bench.send("guest", "Too early.") == "it isn't guest's turn"
+    bench.start(str(with_you))
+    _until(bench, _asked)
+    assert bench.send("builder", "Not a person.") == "it isn't builder's turn"
+
+
+def test_what_the_person_sends_is_their_turn(bench: ui.Bench, with_you: Path) -> None:
+    bench.start(str(with_you))
+    _until(bench, _asked)
+    assert bench.send("guest", "What does it cost?\r\nRoughly.  \n") is None
+    _until(bench, lambda es: sum(1 for e in es if e["kind"] == "asking") == 2)
+    assert bench.send("guest", "") is None  # asked again at turn 6
+    events = _until(bench, _over)
+    guest = [t for t in _turns(events) if t["speaker"] == "guest"]
+    assert guest[0]["text"] == "What does it cost?\nRoughly."
+    assert guest[0]["model"] == "human"
+    assert {"kind": "answered", "name": "guest", "how": "sent"} in events
+    # the agents saw it: the transcript is the conversation
+    assert "What does it cost?" in (with_you.parent / "with-you.jsonl").read_text(encoding="utf-8")
+
+
+def test_sending_an_empty_box_passes(bench: ui.Bench, with_you: Path) -> None:
+    bench.start(str(with_you))
+    _until(bench, _asked)
+    assert bench.send("guest", "  \n") is None
+    events = _until(bench, lambda es: len(_turns(es)) >= 3)
+    assert _turns(events)[2] == {**_turns(events)[2], "speaker": "guest", "text": "", "ok": True}
+    assert {"kind": "answered", "name": "guest", "how": "passed"} in events
+
+
+def test_a_turn_not_sent_in_time_passes(bench: ui.Bench, with_you: Path) -> None:
+    _write(with_you.parent / "you.yaml", "name: guest\nbackend: human\ninstructions: x\n"
+           "options: {wait: 0.05}\n")
+    bench.start(str(with_you))
+    events = _until(bench, lambda es: len(_turns(es)) >= 3)
+    assert _turns(events)[2]["text"] == ""
+    assert {"kind": "answered", "name": "guest", "how": "timed out"} in events
+
+
+def test_a_person_who_leaves_fails_their_turns_from_then_on(
+    bench: ui.Bench, with_you: Path
+) -> None:
+    bench.start(str(with_you))
+    _until(bench, _asked)
+    assert bench.leave("guest") is None
+    events = _until(bench, _over)
+    guest = [t for t in _turns(events) if t["speaker"] == "guest"]
+    assert [t["ok"] for t in guest] == [False, False]
+    assert guest[0]["error"] == "TurnFailed: guest: left the moot"
+    assert {"kind": "answered", "name": "guest", "how": "left"} in events
+    assert sum(1 for e in events if e["kind"] == "asking") == 1  # not asked again
+
+
+def test_a_person_can_leave_before_their_turn(bench: ui.Bench, with_you: Path) -> None:
+    assert bench.leave("guest") is None
+    bench.start(str(with_you))
+    events = _until(bench, _over)
+    assert not _asked(events)
+    assert [t["ok"] for t in _turns(events) if t["speaker"] == "guest"] == [False, False]
+
+
+def test_leaving_names_a_person(bench: ui.Bench) -> None:
+    assert bench.leave("") == "leave as whom?"
+
+
+def test_stopping_while_the_person_is_asked_keeps_their_turn_for_later(
+    bench: ui.Bench, with_you: Path
+) -> None:
+    bench.start(str(with_you))
+    _until(bench, _asked)
+    assert bench.stop() is None
+    events = _until(bench, _over)
+    assert events[-1]["kind"] == "stopped"
+    bench.join(5)
+    assert [t["speaker"] for t in _turns(events)] == ["builder", "skeptic"]
+    # going on gives the turn back to the person
+    bench.start(str(with_you))
+    events = _until(bench, _asked)
+    assert events[-1]["name"] == "guest"
+
+
+def test_stopping_between_turns_stops_after_the_turn_in_progress(
+    bench: ui.Bench, hello_copy: Path
+) -> None:
+    bench.start(str(hello_copy), pace=30)
+    _until(bench, lambda es: len(_turns(es)) >= 1)
+    started = time.monotonic()
+    bench.stop()
+    events = _until(bench, _over)
+    assert time.monotonic() - started < 5  # the pace's wait is cut short
+    assert events[-1]["kind"] == "stopped"
+    assert [t["turn"] for t in _turns(events)] == [1]
+
+
+def test_stopping_with_nothing_running(bench: ui.Bench) -> None:
+    assert bench.stop() == "no moot is running"
+
+
+def test_a_new_run_starts_the_events_afresh(bench: ui.Bench, hello_copy: Path) -> None:
+    bench.start(str(hello_copy), turns=1)
+    _until(bench, _over)
+    bench.join(5)
+    generation = bench.generation
+    bench.start(str(hello_copy), turns=2)
+    events = _until(bench, _over)
+    assert bench.generation == generation + 1
+    assert _kinds(events)[0] == "opened"
+    assert [t["turn"] for t in _turns(events)] == [2]
+
+
+def test_a_resumed_run_shows_the_turns_before_it(bench: ui.Bench, hello_copy: Path) -> None:
+    bench.start(str(hello_copy), turns=2)
+    _until(bench, _over)
+    bench.join(5)
+    bench.start(str(hello_copy), turns=3)
+    events = _until(bench, _over)
+    earlier = next(e for e in events if e["kind"] == "earlier")
+    assert [t["turn"] for t in earlier["turns"]] == [1, 2]
+
+
+def test_a_run_that_fails_says_why(
+    bench: ui.Bench, hello_copy: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("the scheduler fell over")
+
+    monkeypatch.setattr(ui, "run", broken)
+    bench.start(str(hello_copy))
+    events = _until(bench, _over)
+    assert events[-1] == {"kind": "failed", "error": "RuntimeError: the scheduler fell over"}
+
+
+@pytest.fixture
+def hello_copy(hello: Path, tmp_path: Path) -> Path:
+    """The hello example, copied: its transcript is written in the test's folder."""
+    import shutil
+
+    shutil.copytree(hello.parent, tmp_path / "hello")
+    return tmp_path / "hello" / "moot.yaml"
+
+
+# The page and its calls, served on this machine.
+
+
+@pytest.fixture
+def served(bench: ui.Bench) -> Iterator[tuple[ui.Server, str]]:
+    server = ui.serve(bench, port=0)
+    try:
+        yield server, server.token
+    finally:
+        server.close()
+
+
+def _call(
+    server: ui.Server,
+    method: str,
+    path: str,
+    body: object = None,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, str]:
+    connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
+    try:
+        data = json.dumps(body) if body is not None else None
+        connection.request(method, path, body=data, headers=headers or {})
+        response = connection.getresponse()
+        return response.status, response.read().decode("utf-8")
+    finally:
+        connection.close()
+
+
+@pytest.mark.enable_socket
+def test_the_page_is_served_with_the_token(served: tuple[ui.Server, str]) -> None:
+    server, token = served
+    status, page = _call(server, "GET", f"/?token={token}")
+    assert status == 200
+    assert "<title>" in page
+    assert server.url == f"http://127.0.0.1:{server.port}/?token={token}"
+
+
+@pytest.mark.enable_socket
+def test_a_call_without_the_token_is_refused(served: tuple[ui.Server, str]) -> None:
+    server, token = served
+    assert _call(server, "GET", "/")[0] == 403
+    assert _call(server, "GET", "/?token=wrong")[0] == 403
+    assert _call(server, "POST", "/stop", {})[0] == 403
+    assert _call(server, "POST", "/stop", {}, {"X-Entmoot-Token": "wrong"})[0] == 403
+    assert _call(server, "POST", "/stop", {}, {"X-Entmoot-Token": token})[0] == 409
+
+
+@pytest.mark.enable_socket
+def test_a_call_under_another_host_name_is_refused(served: tuple[ui.Server, str]) -> None:
+    server, token = served
+    # A page from elsewhere that has its name pointed at this machine.
+    status, _ = _call(server, "GET", f"/?token={token}", headers={"Host": "evil.example"})
+    assert status == 403
+
+
+@pytest.mark.enable_socket
+def test_a_moot_is_run_and_watched_through_the_calls(
+    served: tuple[ui.Server, str], hello_copy: Path
+) -> None:
+    server, token = served
+    sent = {"X-Entmoot-Token": token, "Content-Type": "application/json"}
+    status, body = _call(server, "POST", "/start", {"path": str(hello_copy)}, sent)
+    assert (status, json.loads(body)) == (200, {"ok": True})
+    connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
+    connection.request("GET", f"/events?token={token}")
+    response = connection.getresponse()
+    assert response.getheader("Content-Type") == "text/event-stream"
+    seen: list[Event] = []
+    while not _over(seen):
+        line = response.readline().decode("utf-8")
+        if line.startswith("data: "):
+            event = json.loads(line[len("data: ") :])
+            if event["kind"] != "reset":
+                seen.append(event)
+    connection.close()
+    assert seen[-1]["kind"] == "ended"
+    assert len(_turns(seen)) == 7
+
+
+@pytest.mark.enable_socket
+def test_a_refused_call_says_why(served: tuple[ui.Server, str]) -> None:
+    server, token = served
+    sent = {"X-Entmoot-Token": token}
+    status, body = _call(server, "POST", "/send", {"name": "guest", "text": "hi"}, sent)
+    assert (status, json.loads(body)) == (409, {"error": "it isn't guest's turn"})
+    status, body = _call(server, "POST", "/start", {"path": 3}, sent)
+    assert status == 400
+    assert _call(server, "POST", "/nowhere", {}, sent)[0] == 404
+    assert _call(server, "GET", f"/nowhere?token={token}")[0] == 404
+    connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
+    connection.request("POST", "/stop", body="not json", headers=sent)
+    assert connection.getresponse().status == 400
+    connection.close()
+
+
+def test_the_command_serves_the_page(monkeypatch: pytest.MonkeyPatch, hello: Path) -> None:
+    served: dict[str, Any] = {}
+
+    def held(moot: str | None, port: int, browser: bool) -> int:
+        served.update(moot=moot, port=port, browser=browser)
+        return 0
+
+    monkeypatch.setattr(ui, "main", held)
+    assert main(["ui", str(hello), "--port", "8800", "--no-browser"]) == 0
+    assert served == {"moot": str(hello), "port": 8800, "browser": False}
+
+
+def test_loading_is_refused_while_a_moot_runs(bench: ui.Bench, with_you: Path) -> None:
+    bench.start(str(with_you))
+    _until(bench, _asked)
+    assert bench.load(str(with_you)) == "a moot is running; stop it first"
+
+
+@pytest.mark.enable_socket
+def test_the_bench_is_served_until_ctrl_c(
+    hello: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    opened: list[str] = []
+
+    def interrupted(self: ui.Server) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ui.Server, "wait", interrupted)
+    monkeypatch.setattr("webbrowser.open", opened.append)
+    assert ui.main(str(hello), 0, True) == 0
+    err = capsys.readouterr().err
+    assert err.startswith("The bench is at http://127.0.0.1:")
+    assert err.endswith("stopped by Ctrl-C\n")
+    assert opened == [err.split("The bench is at ")[1].split("\n")[0]]
+
+
+@pytest.mark.enable_socket
+def test_a_port_in_use_is_refused(
+    served: tuple[ui.Server, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    server, _ = served
+    assert ui.main(None, server.port, False) == 1
+    assert f"can't serve on port {server.port}" in capsys.readouterr().err

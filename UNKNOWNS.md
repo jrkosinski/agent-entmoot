@@ -3,6 +3,20 @@
 What building this uncovered and didn't settle, by date. An entry leaves once a decision record or
 a change answers it.
 
+## 2026-12-19
+
+- **The page isn't in CI.** The tests drive the bench through its calls and its event stream. The
+  page itself was driven once, in headless Chrome with Playwright, on scripted agents and a person
+  with a six-second wait: typing before the turn, Send only on it, the countdown, a pass when it ran
+  out with the draft kept. A moot on real models through the page hasn't been tried
+- **Stop waits for the turn in progress.** An agent's turn can't be cut short from outside, and a
+  pod's can take minutes. Ctrl-C at the command doesn't wait: a turn being written as the program
+  ends can cut the transcript's last line, which a run then refuses with how to go on
+- **Two pages on one bench.** Both show the same events, and both can send for the same person;
+  the first to send takes the turn, and the other is told it isn't theirs
+- **One option, two clocks.** A person's `wait` counts to the first line at the terminal and to
+  Send at the page. A moot written for one reads a little differently at the other
+
 ## 2026-12-17
 
 - **The opening isn't in the transcript.** A resumed moot starts its conversation with the moot
