@@ -205,8 +205,9 @@ prints, and a Host of 127.0.0.1 or localhost: a page from anywhere else could ot
 moot and spend its participants' usage. It runs one moot at a time. Stop takes effect once the turn
 in progress is written, or at once while a person is being asked, whose turn is theirs again when
 the moot goes on. Ctrl-C at the command stops the moot the same way before it quits; a second one
-quits at once. The page is one file in the package, served by the standard library; the bench
-needs nothing the package doesn't already have.
+quits at once. The page is light or dark as the system is, until its button picks one. It's one file
+in the package, served by the standard library; the bench needs nothing the package doesn't already
+have.
 
 ## The Trace
 
