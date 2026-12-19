@@ -193,12 +193,14 @@ result. Start goes on from the transcript, as `run` does.
 agent-entmoot ui examples/with-you/moot.yaml    # opens the page; --no-browser prints its address
 ```
 
-A person's seat is taken at the page in place of the terminal. The person can type at any time,
-while the agents talk, but Send works only on their turn. Enter sends and Shift+Enter starts a new
-line; with the box empty, the button passes. Their `options.wait` is how long they have to send,
-shown as a countdown, and a turn not sent in time passes with what they typed still in the box. At
-the terminal the wait counts to the first line; at the page it counts to Send. Leave does what Ctrl-D does: that turn fails, and so does every later one of theirs
-in the run.
+A person's seat is taken at the page in place of the terminal. The person can send at any time:
+Enter sends and Shift+Enter starts a new line. What they send between their turns is queued, shown
+above the box, and posted as one message when their turn comes, with no wait. With nothing queued
+they're asked: their `options.wait` is how long they have to send, shown as a countdown, the button
+passes while the box is empty, and a turn not sent in time passes with what they typed still in the
+box. At the terminal the wait counts to the first line; at the page it counts to Send. The queue
+belongs to the moot and waits out a Stop, for as long as the bench is running. Leave does what
+Ctrl-D does: that turn fails, and so does every later one of theirs in the run.
 
 The server listens on 127.0.0.1 only, and every call needs the token in the address the command
 prints, and a Host of 127.0.0.1 or localhost: a page from anywhere else could otherwise start a

@@ -96,7 +96,7 @@ def test_loading_a_moot_shows_who_is_in_it(bench: ui.Bench, with_you: Path) -> N
     assert loaded["participants"] == [
         {"name": "builder", "person": False},
         {"name": "skeptic", "person": False},
-        {"name": "guest", "person": True, "wait": 30},
+        {"name": "guest", "person": True, "brief": "Push them on cost.", "wait": 30},
     ]
     assert loaded["turns"] == []
     assert loaded["transcript"] == str(with_you.parent / "with-you.jsonl")
@@ -219,14 +219,11 @@ def test_a_run_of_a_moot_that_cannot_run_is_refused(bench: ui.Bench, tmp_path: P
     assert "missing.yaml" in events[-1]["error"]
 
 
-def test_the_person_is_asked_with_their_brief_and_the_time_left(
-    bench: ui.Bench, with_you: Path
-) -> None:
+def test_the_person_is_asked_with_the_time_left(bench: ui.Bench, with_you: Path) -> None:
     bench.start(str(with_you))
     events = _until(bench, _asked)
     asking = events[-1]
     assert asking["name"] == "guest"
-    assert asking["brief"] == "Push them on cost."
     assert 29 < asking["left"] <= 30
 
 
@@ -244,11 +241,70 @@ def test_a_person_with_no_wait_has_no_clock(bench: ui.Bench, with_you: Path) -> 
     assert _until(bench, _asked)[-1]["left"] is None
 
 
-def test_sending_is_refused_when_it_is_not_their_turn(bench: ui.Bench, with_you: Path) -> None:
-    assert bench.send("guest", "Too early.") == "it isn't guest's turn"
-    bench.start(str(with_you))
+def _queued(events: list[Event]) -> list[str]:
+    """What the page shows as queued for the guest: the last the events say."""
+    return next((e["texts"] for e in reversed(events) if e["kind"] == "queued"), [])
+
+
+def test_what_is_sent_between_turns_is_one_message_at_the_next(
+    bench: ui.Bench, with_you: Path
+) -> None:
+    bench.start(str(with_you), pace=0.2)
+    _until(bench, lambda es: len(_turns(es)) == 1)
+    for text in ("First.", "Second,\non two lines.  ", "Third."):
+        assert bench.send("guest", text) is None
+    assert _queued(_events(bench)) == ["First.", "Second,\non two lines.", "Third."]
+    events = _until(bench, lambda es: len(_turns(es)) >= 3)
+    assert _turns(events)[2]["speaker"] == "guest"
+    assert _turns(events)[2]["text"] == "First.\n\nSecond,\non two lines.\n\nThird."
+    assert not _asked(events)  # posted at once, with no clock
+    assert _queued(events) == []
+
+
+def test_a_message_sent_after_the_turns_own_waits_for_the_next(
+    bench: ui.Bench, with_you: Path
+) -> None:
+    bench.start(str(with_you), pace=0.1)
     _until(bench, _asked)
-    assert bench.send("builder", "Not a person.") == "it isn't builder's turn"
+    bench.send("guest", "Now.")
+    bench.send("guest", "And later.")
+    events = _until(bench, _over)
+    assert [t["text"] for t in _turns(events) if t["speaker"] == "guest"] == ["Now.", "And later."]
+    assert sum(1 for e in events if e["kind"] == "asking") == 1
+
+
+def test_queued_messages_wait_out_a_stop(bench: ui.Bench, with_you: Path) -> None:
+    bench.load(str(with_you))
+    assert bench.send("guest", "Before it starts.") is None
+    bench.start(str(with_you), pace=30)
+    _until(bench, lambda es: len(_turns(es)) == 1)
+    bench.stop()
+    assert _queued(_until(bench, _over)) == ["Before it starts."]  # said again for the new run
+    bench.send("guest", "While it's stopped.")
+    bench.start(str(with_you), turns=3)
+    events = _until(bench, _over)
+    assert _turns(events)[-1]["text"] == "Before it starts.\n\nWhile it's stopped."
+
+
+def test_queued_messages_stay_with_their_moot(
+    bench: ui.Bench, with_you: Path, tmp_path: Path
+) -> None:
+    other = _write(
+        tmp_path / "other.yaml", with_you.read_text(encoding="utf-8").replace("with-you", "other")
+    )
+    bench.load(str(with_you))
+    bench.send("guest", "For the first.")
+    bench.load(str(other))
+    assert _queued(_events(bench)) == []
+    bench.load(str(with_you))
+    assert _queued(_events(bench)) == ["For the first."]
+
+
+def test_sending_is_refused_for_no_one_and_for_nothing(bench: ui.Bench, with_you: Path) -> None:
+    assert bench.send("guest", "Too early.") == "no person here is named guest"
+    bench.load(str(with_you))
+    assert bench.send("builder", "Not a person.") == "no person here is named builder"
+    assert bench.send("guest", "  ") == "nothing to send; passing waits for guest's turn"
 
 
 def test_what_the_person_sends_is_their_turn(bench: ui.Bench, with_you: Path) -> None:
@@ -482,7 +538,7 @@ def test_a_refused_call_says_why(served: tuple[ui.Server, str]) -> None:
     server, token = served
     sent = {"X-Entmoot-Token": token}
     status, body = _call(server, "POST", "/send", {"name": "guest", "text": "hi"}, sent)
-    assert (status, json.loads(body)) == (409, {"error": "it isn't guest's turn"})
+    assert (status, json.loads(body)) == (409, {"error": "no person here is named guest"})
     status, body = _call(server, "POST", "/start", {"path": 3}, sent)
     assert status == 400
     assert _call(server, "POST", "/nowhere", {}, sent)[0] == 404

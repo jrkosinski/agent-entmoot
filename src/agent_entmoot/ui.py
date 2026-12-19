@@ -2,9 +2,10 @@
 
 `agent-entmoot ui` serves it. The page picks a moot file (or a transcript, to read), sets its turns
 and pace, starts and stops it, and shows each turn as it arrives. A person's seat (an agent on the
-`human` backend) is taken at the page: the person can type at any time, but Send works only on
-their turn, and their `options.wait` is how long they have to send it, shown as a countdown. A turn
-not sent in time passes, and the page keeps what was typed. Leave does what Ctrl-D does at the
+`human` backend) is taken at the page: the person can send at any time. What they send between their
+turns is queued, and posted as one message when their turn comes. With nothing queued they're asked,
+and their `options.wait` is how long they have to send, shown as a countdown. A turn not sent in
+time passes, and the page keeps what was typed. Leave does what Ctrl-D does at the
 terminal: that turn fails, and so does every later one of theirs in the run.
 
 The server listens on 127.0.0.1 only. Every call needs the token printed when it starts, and a Host
@@ -94,9 +95,9 @@ class _AtThePage:
     def run(
         self, spec: AgentSpec, messages: Sequence[Message], tools: Sequence[Capability]
     ) -> Turn:
-        """Ask the person, and take what they send, a pass, or the turn failed if they've left."""
-        del tools
-        return self._bench._ask(spec, messages)
+        """Take what the person queued or sends, a pass, or the turn failed if they've left."""
+        del messages, tools
+        return self._bench._ask(spec)
 
 
 class _Announced:
@@ -151,6 +152,9 @@ class Bench:
         self._stopping = False
         self._asked: _Asked | None = None
         self._gone: set[str] = set()
+        self._shown = ""  # the moot on the page, by its file
+        self._people: set[str] = set()  # who has a seat at the page in it
+        self._queued: dict[tuple[str, str], list[str]] = {}  # by moot and person: kept across runs
 
     @property
     def generation(self) -> int:
@@ -229,8 +233,10 @@ class Bench:
         participants: list[Event] = []
         for seat in seats:
             shown: Event = {"name": seat.name, "person": seat.agent.spec.backend == PERSON}
-            if shown["person"] and "wait" in seat.agent.spec.options:
-                shown["wait"] = seat.agent.spec.options["wait"]
+            if shown["person"]:
+                shown["brief"] = seat.agent.spec.instructions
+                if "wait" in seat.agent.spec.options:
+                    shown["wait"] = seat.agent.spec.options["wait"]
             participants.append(shown)
         return {
             "moot": spec.name,
@@ -240,6 +246,19 @@ class Bench:
             "participants": participants,
             "transcript": str(transcript.path),
         }
+
+    def _queue_event(self, name: str) -> Event:
+        texts = list(self._queued.get((self._shown, name), ()))
+        return {"kind": "queued", "name": name, "texts": texts}
+
+    def _show(self, about: Event) -> None:
+        """Add the event that shows a moot, then its people's queues. The caller holds the lock."""
+        self._shown = str(Path(about["path"]).resolve())
+        self._people = {p["name"] for p in about["participants"] if p["person"]}
+        self._emit(about)
+        for name in sorted(self._people):
+            if (self._shown, name) in self._queued:
+                self._emit(self._queue_event(name))
 
     def load(self, path: str) -> str | None:
         """Show a moot, checked as `check` checks it, or a transcript to read. None, or why not."""
@@ -274,7 +293,11 @@ class Bench:
                 return "a moot is running; stop it first"
             if self._generation != generation:
                 return "another file was loaded or run meanwhile; load this one again"
-            self._afresh(event)
+            if event["kind"] == "loaded":
+                self._afresh()
+                self._show(event)
+            else:
+                self._afresh(event)
         return refusal
 
     # Running
@@ -312,7 +335,8 @@ class Bench:
 
             def opened() -> None:
                 seats = [Seat(p, agents[p.agent]) for p in spec.participants]
-                self._emit({"kind": "opened", **self._about(spec, path, transcript, seats)})
+                with self._changed:
+                    self._show({"kind": "opened", **self._about(spec, path, transcript, seats)})
 
             def resumed(earlier: Sequence[Record]) -> None:
                 self._emit({"kind": "earlier", "turns": [_plain(r) for r in earlier]})
@@ -382,24 +406,22 @@ class Bench:
 
     # The person
 
-    def _ask(self, spec: AgentSpec, messages: Sequence[Message]) -> Turn:
+    def _ask(self, spec: AgentSpec) -> Turn:
+        """The person's turn: what they've queued, as one message, or what they're asked for."""
         wait = _wait_of(spec)
         name = spec.name
         with self._changed:
             if name in self._gone:
                 raise TurnFailed(f"{name}: left the moot")
-            first = not any(m.speaker == name for m in messages)
+            if self._stopping_now():
+                raise StopRequested
+            queued = self._queued.pop((self._shown, name), None)
+            if queued:
+                self._emit(self._queue_event(name))
+                return Turn(text="\n\n".join(queued), model=PERSON)
             deadline = None if wait is None else time.monotonic() + wait
             asked = self._asked = _Asked(name)
-            self._events.append(
-                {
-                    "kind": "asking",
-                    "name": name,
-                    "brief": spec.instructions if first else None,
-                    "_deadline": deadline,
-                }
-            )
-            self._changed.notify_all()
+            self._emit({"kind": "asking", "name": name, "_deadline": deadline})
             while asked.how is None:
                 if self._stopping_now():
                     self._asked = None
@@ -418,17 +440,25 @@ class Bench:
         return Turn(text=asked.text, model=PERSON)
 
     def send(self, name: str, text: str) -> str | None:
-        """Send the person's turn: refused unless it's theirs. Blank, it passes."""
+        """Send the person's message: their turn if they're being asked, else queued for their next.
+
+        Blank, it passes their turn, and between turns it's refused.
+        """
+        lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        said = "\n".join(line.rstrip() for line in lines).strip("\n")
         with self._changed:
+            if name not in self._people:
+                return f"no person here is named {name}"
             asked = self._asked
-            if asked is None or asked.name != name or asked.how is not None:
-                return f"it isn't {name}'s turn"
-            lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-            asked.text = "\n".join(line.rstrip() for line in lines).strip("\n")
-            asked.how = "sent" if asked.text.strip() else "passed"
-            if asked.how == "passed":
-                asked.text = ""
-            self._changed.notify_all()
+            if asked is not None and asked.name == name and asked.how is None:
+                asked.text = said
+                asked.how = "sent" if said else "passed"
+                self._changed.notify_all()
+            elif said:
+                self._queued.setdefault((self._shown, name), []).append(said)
+                self._emit(self._queue_event(name))
+            else:
+                return f"nothing to send; passing waits for {name}'s turn"
         return None
 
     def leave(self, name: str) -> str | None:
