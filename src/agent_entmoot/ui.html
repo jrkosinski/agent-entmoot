@@ -226,8 +226,8 @@ function buildSeats(people) {
     label();
     box.addEventListener("keydown", (e) => {
       // Enter sends, Shift+Enter is a new line. An empty box passes only by the button, and an Enter
-      // that picks a word in an input method isn't a send.
-      if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+      // that picks a word in an input method isn't a send (229 is how Safari marks it).
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
       e.preventDefault();
       if (!send.disabled && box.value.trim()) send.click();
     });
@@ -253,7 +253,8 @@ function asked(event) {
   if (event.brief) seat.brief.textContent = `Your brief: ${event.brief}`;
   seat.deadline = event.left === null ? null : performance.now() + event.left * 1000;
   $("speaking").textContent = `Your turn, ${event.name}.`;
-  seat.box.focus();
+  // Not while someone is typing in another person's box: their Enter would send this one.
+  if (!Object.values(seats).some((s) => s !== seat && s.box === document.activeElement)) seat.box.focus();
   tick();
 }
 
