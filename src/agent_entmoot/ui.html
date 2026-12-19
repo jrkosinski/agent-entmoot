@@ -4,27 +4,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Entmoot</title>
+<script>
+  // Before the page is drawn: the theme chosen last time, if one was.
+  if (localStorage.getItem("theme")) document.documentElement.dataset.theme = localStorage.getItem("theme");
+</script>
 <style>
+  /* Each color is its light and dark form; color-scheme picks: the system's, unless the button set one. */
   :root {
-    --bg: #fafaf8; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e2dc;
-    --accent: #2f6f4f; --warn: #a23b2a; --you: #f1f6f2; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color-scheme: light dark;
+    --bg: light-dark(#fafaf8, #161615); --panel: light-dark(#ffffff, #1f1f1d);
+    --ink: light-dark(#1d1d1b, #ecebe6); --muted: light-dark(#6b6b66, #9a9993);
+    --line: light-dark(#e3e2dc, #33332f); --accent: light-dark(#2f6f4f, #7cc39b);
+    --on-accent: light-dark(#ffffff, #10231a); --warn: light-dark(#a23b2a, #f08a77);
+    --you: light-dark(#f1f6f2, #1f2a23); --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #161615; --panel: #1f1f1d; --ink: #ecebe6; --muted: #9a9993; --line: #33332f;
-            --accent: #7cc39b; --warn: #f08a77; --you: #1f2a23; }
-  }
+  :root[data-theme=light] { color-scheme: light; }
+  :root[data-theme=dark] { color-scheme: dark; }
   * { box-sizing: border-box; }
   body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
   header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line);
            padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   header h1 { font-size: 16px; margin: 0 12px 0 0; }
   input, textarea, button { font: inherit; color: inherit; }
-  input[type=text] { flex: 1 1 320px; min-width: 200px; }
+  input[type=text] { flex: 1 1 200px; min-width: 160px; }
   input, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
   input[type=number] { width: 80px; }
   label { color: var(--muted); font-size: 13px; display: flex; gap: 4px; align-items: center; }
   button { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   button:disabled { opacity: .45; cursor: default; }
   #status { flex-basis: 100%; color: var(--muted); font-size: 13px; min-height: 1.5em; }
   #status.bad { color: var(--warn); }
@@ -65,6 +72,7 @@
   <label>Pace <input type="number" id="pace" min="0" step="any" placeholder="moot's"></label>
   <button id="start" class="primary">Start</button>
   <button id="stop" disabled>Stop</button>
+  <button id="theme"></button>
   <div id="status"></div>
 </header>
 <main>
@@ -271,6 +279,20 @@ function tick() {
   if (any && !ticking) ticking = setInterval(tick, 250);
   if (!any && ticking) { clearInterval(ticking); ticking = null; }
 }
+
+// Light or dark: the system's until the button is used, then the one chosen, kept in this browser.
+
+const system = matchMedia("(prefers-color-scheme: dark)");
+const dark = () => (document.documentElement.dataset.theme || (system.matches ? "dark" : "light")) === "dark";
+const nameTheme = () => { $("theme").textContent = dark() ? "Light mode" : "Dark mode"; };
+$("theme").onclick = () => {
+  const chosen = dark() ? "light" : "dark";
+  document.documentElement.dataset.theme = chosen;
+  localStorage.setItem("theme", chosen);
+  nameTheme();
+};
+system.addEventListener("change", nameTheme);
+nameTheme();
 
 // The events
 
