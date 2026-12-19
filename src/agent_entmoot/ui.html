@@ -209,7 +209,7 @@ function buildSeats(people) {
     row.append(el("b", null, person.name), el("span", null, person.wait ? `${person.wait}s to send on your turn` : "no time limit"), clock);
     const brief = el("div", "brief");
     const box = el("textarea");
-    box.placeholder = "Type any time. Send works on your turn; an empty box passes. Ctrl+Enter sends.";
+    box.placeholder = "Type any time. On your turn, Enter sends; Shift+Enter starts a new line.";
     box.value = drafts[person.name] || "";
     const buttons = el("div", "buttons");
     const leave = el("button", null, "Leave");
@@ -225,7 +225,11 @@ function buildSeats(people) {
     box.addEventListener("input", label);
     label();
     box.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !send.disabled) { e.preventDefault(); send.click(); }
+      // Enter sends, Shift+Enter is a new line. An empty box passes only by the button, and an Enter
+      // that picks a word in an input method isn't a send.
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+      e.preventDefault();
+      if (!send.disabled && box.value.trim()) send.click();
     });
     send.onclick = async () => {
       send.disabled = true;

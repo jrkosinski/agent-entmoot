@@ -194,10 +194,10 @@ agent-entmoot ui examples/with-you/moot.yaml    # opens the page; --no-browser p
 ```
 
 A person's seat is taken at the page in place of the terminal. The person can type at any time,
-while the agents talk, but Send works only on their turn; an empty box passes. Their `options.wait`
-is how long they have to send, shown as a countdown, and a turn not sent in time passes with what
-they typed still in the box. At the terminal the wait counts to the first line; at the page it
-counts to Send. Leave does what Ctrl-D does: that turn fails, and so does every later one of theirs
+while the agents talk, but Send works only on their turn. Enter sends and Shift+Enter starts a new
+line; with the box empty, the button passes. Their `options.wait` is how long they have to send,
+shown as a countdown, and a turn not sent in time passes with what they typed still in the box. At
+the terminal the wait counts to the first line; at the page it counts to Send. Leave does what Ctrl-D does: that turn fails, and so does every later one of theirs
 in the run.
 
 The server listens on 127.0.0.1 only, and every call needs the token in the address the command
