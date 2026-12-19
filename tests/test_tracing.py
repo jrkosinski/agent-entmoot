@@ -27,7 +27,7 @@ from opentelemetry.trace import (
     TraceState,
 )
 
-from agent_entmoot import Transcript, read_moot, run
+from agent_entmoot import StopRequested, Transcript, read_moot, run
 from agent_entmoot.cli import main
 from agent_entmoot.tracing import exporting, root_sampled, started_in
 from conftest import failing_loader
@@ -582,3 +582,42 @@ def test_a_resumed_moot_is_a_trace_of_its_own_linked_to_the_last_turn(
         trace.format_trace_id(link.context.trace_id),
         trace.format_span_id(link.context.span_id),
     ) == (last.trace_id, last.span_id)
+
+
+@pytest.mark.parametrize("where", ["turn", "watch", "pace"])
+def test_a_moot_stopped_on_request_is_no_error(
+    hello: Path, tmp_path: Path, spans: tuple[trace.Tracer, InMemorySpanExporter], where: str
+) -> None:
+    tracer, exporter = spans
+    transcript = Transcript(tmp_path / "t.jsonl")
+
+    class Stopping:
+        name = "stopping"
+
+        def run(self, spec: object, messages: object, tools: object) -> Turn:
+            del spec, messages, tools
+            if where == "turn" and transcript.path.read_text(encoding="utf-8"):
+                raise StopRequested
+            return Turn("Said.")
+
+    def stop(_: object) -> None:
+        raise StopRequested
+
+    outcome = run(
+        read_moot(hello),
+        transcript,
+        load=lambda path: agent_from(load(path).spec, using=Stopping()),
+        watch=stop if where == "watch" else None,
+        sleep=stop,
+        pace=1 if where == "pace" else 0,
+        tracer=tracer,
+    )
+    assert (outcome.turns, outcome.failed, outcome.stopped_by) == (1, 0, "request")
+    assert len(list(transcript)) == 1
+    finished = exporter.get_finished_spans()
+    assert all(s.status.status_code is not StatusCode.ERROR for s in finished)
+    assert not any(s.events for s in finished)
+    moot = next(s for s in finished if s.name == "moot hello")
+    assert moot.attributes is not None
+    assert moot.attributes["agent_entmoot.turns"] == 1
+    assert moot.attributes["agent_entmoot.stopped_by"] == "request"

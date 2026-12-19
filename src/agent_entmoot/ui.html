@@ -95,11 +95,17 @@ function status(text, bad) {
 }
 
 async function call(path, body) {
-  const response = await fetch(path, {
-    method: "POST",
-    headers: {"Content-Type": "application/json", "X-Entmoot-Token": token},
-    body: JSON.stringify(body || {}),
-  });
+  let response;
+  try {
+    response = await fetch(path, {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "X-Entmoot-Token": token},
+      body: JSON.stringify(body || {}),
+    });
+  } catch {
+    status("The bench isn't answering. Is the command still running?", true);
+    return false;
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) status(data.error || `${path}: ${response.status}`, true);
   return response.ok;
@@ -110,6 +116,7 @@ function setRunning(on) {
   $("start").disabled = on;
   $("load").disabled = on;
   $("stop").disabled = !on;
+  for (const seat of Object.values(seats)) seat.leave.disabled = !on;
   if (!on) $("speaking").textContent = "";
 }
 
@@ -200,10 +207,11 @@ function buildSeats(people) {
     const leave = el("button", null, "Leave");
     const send = el("button", "primary", "Send");
     send.disabled = true;
+    leave.disabled = !running;
     buttons.append(leave, send);
     root.append(row, brief, box, buttons);
     $("people").append(root);
-    const seat = {root, box, send, clock, brief, deadline: null, asked: false};
+    const seat = {root, box, send, leave, clock, brief, deadline: null, asked: false};
     seats[person.name] = seat;
     const label = () => { send.textContent = box.value.trim() ? "Send" : "Pass"; };
     box.addEventListener("input", label);
@@ -217,7 +225,7 @@ function buildSeats(people) {
       else if (seat.asked) send.disabled = false;
     };
     leave.onclick = () => {
-      if (confirm(`Leave the moot? ${person.name}'s turns fail from now until it's run again.`)) call("/leave", {name: person.name});
+      if (confirm(`Leave the moot? ${person.name}'s turns fail for the rest of this run.`)) call("/leave", {name: person.name});
     };
   }
   document.querySelector("main").style.paddingBottom = `${Math.max(120, $("people").offsetHeight + 40)}px`;
@@ -305,7 +313,9 @@ function handle(event) {
 function listen() {
   const stream = new EventSource(`/events?token=${encodeURIComponent(token)}`);
   stream.onmessage = (message) => handle(JSON.parse(message.data));
-  stream.onerror = () => status("Lost the bench; trying again…", true);
+  stream.onerror = () => status(stream.readyState === EventSource.CLOSED
+    ? "Lost the bench. If it was started again, open the address it printed."
+    : "Lost the bench; trying again…", true);
 }
 
 if (!token) status("Open the address the command printed: it has the token.", true);

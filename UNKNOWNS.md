@@ -10,8 +10,9 @@ a change answers it.
   with a six-second wait: typing before the turn, Send only on it, the countdown, a pass when it ran
   out with the draft kept. A moot on real models through the page hasn't been tried
 - **Stop waits for the turn in progress.** An agent's turn can't be cut short from outside, and a
-  pod's can take minutes. Ctrl-C at the command doesn't wait: a turn being written as the program
-  ends can cut the transcript's last line, which a run then refuses with how to go on
+  pod's can take minutes. Ctrl-C at the command waits for it too, but a terminal sends Ctrl-C to the
+  agent's own process as well: a turn that breaks on it would be written as failed, and the order
+  moves past that agent when the moot goes on. Not tried live
 - **Two pages on one bench.** Both show the same events, and both can send for the same person;
   the first to send takes the turn, and the other is told it isn't theirs
 - **One option, two clocks.** A person's `wait` counts to the first line at the terminal and to

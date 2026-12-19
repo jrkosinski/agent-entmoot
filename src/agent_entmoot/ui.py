@@ -1,4 +1,4 @@
-"""The bench: a page on this machine that runs a moot, shows its turns as they're taken, and seats a person.
+"""The bench: a page on this machine that runs a moot, shows its turns and seats a person.
 
 `agent-entmoot ui` serves it. The page picks a moot file (or a transcript, to read), sets its turns
 and pace, starts and stops it, and shows each turn as it arrives. A person's seat (an agent on the
@@ -16,6 +16,7 @@ goes on.
 
 from __future__ import annotations
 
+import contextlib
 import hmac
 import json
 import secrets
@@ -34,11 +35,12 @@ from urllib.parse import parse_qs, urlsplit
 from agent_commons import Agent, AgentSpec, Capability, Message, SpecError, Turn, agent_from
 from agent_commons import load as load_agent
 from agent_commons.registry import Backend, TurnFailed
+from opentelemetry import context as otel_context
 
-from .cli import CANNOT_RUN, _going_on, _summary
-from .moot import Seat, check_seats, earlier_turns, run, seats_for
+from .cli import CANNOT_RUN, _going_on, _summary, _writable
+from .moot import Seat, StopRequested, check_seats, earlier_turns, run, seats_for
 from .spec import MootSpec, read_moot
-from .tracing import exporting
+from .tracing import exporting, started_in
 from .transcript import Record, Transcript
 
 Event = dict[str, Any]
@@ -48,10 +50,6 @@ PERSON_OPTIONS = frozenset({"show", "wait"})
 MAX_WAIT = 86_400  # seconds, as the terminal's: a day
 KEEP_ALIVE = 15  # seconds between the event stream's comments when nothing happens
 TOKEN_HEADER = "X-Entmoot-Token"
-
-
-class Stopped(BaseException):  # noqa: N818
-    """Raised in the moot's thread to stop it. A BaseException: no turn records it as a failure."""
 
 
 def _wait_of(spec: AgentSpec) -> int | float | None:
@@ -98,7 +96,7 @@ class _AtThePage:
     ) -> Turn:
         """Ask the person, and take what they send, a pass, or the turn failed if they've left."""
         del tools
-        return self._bench._ask(spec, messages)  # noqa: SLF001
+        return self._bench._ask(spec, messages)
 
 
 class _Announced:
@@ -123,7 +121,7 @@ class _Announced:
         self, spec: AgentSpec, messages: Sequence[Message], tools: Sequence[Capability]
     ) -> Turn:
         """Say whose turn it is, and take it, unless the moot is being stopped."""
-        self._bench._speaking(spec.name)  # noqa: SLF001
+        self._bench._speaking(spec.name)
         return self._inner.run(spec, messages, tools)
 
 
@@ -149,6 +147,7 @@ class Bench:
         self._events: list[Event] = []
         self._generation = 0
         self._thread: threading.Thread | None = None
+        self._running = False
         self._stopping = False
         self._asked: _Asked | None = None
         self._gone: set[str] = set()
@@ -161,8 +160,9 @@ class Bench:
 
     @property
     def running(self) -> bool:
-        """Whether a moot is running."""
-        return self._thread is not None and self._thread.is_alive()
+        """Whether a moot is running: from its start to the event that closes it."""
+        with self._changed:
+            return self._running
 
     def join(self, timeout: float | None = None) -> None:
         """Wait for the moot's thread to end."""
@@ -222,13 +222,10 @@ class Bench:
             return agent_from(agent.spec, using=_AtThePage(self))
         return agent_from(agent.spec, using=_Announced(agent.backend, self))
 
-    def _about(self, spec: MootSpec, path: str, transcript: Transcript) -> Event:
-        """The moot as the page shows it before its turns, its participants' agents loaded."""
-        return self._shown(spec, path, transcript, seats_for(spec, self._load))
-
-    def _shown(
+    def _about(
         self, spec: MootSpec, path: str, transcript: Transcript, seats: Sequence[Seat]
     ) -> Event:
+        """The moot as the page shows it before its turns."""
         participants: list[Event] = []
         for seat in seats:
             shown: Event = {"name": seat.name, "person": seat.agent.spec.backend == PERSON}
@@ -246,8 +243,11 @@ class Bench:
 
     def load(self, path: str) -> str | None:
         """Show a moot, checked as `check` checks it, or a transcript to read. None, or why not."""
-        if self.running:
-            return "a moot is running; stop it first"
+        with self._changed:
+            if self._running:
+                return "a moot is running; stop it first"
+            generation = self._generation
+        refusal: str | None = None
         try:
             if path.endswith(".jsonl"):
                 event = {"kind": "transcript", "path": path, "turns": _read(Path(path))}
@@ -256,8 +256,10 @@ class Bench:
                 transcript = Transcript(Path(path).parent / f"{spec.name}.jsonl")
                 seats = seats_for(spec, self._load)
                 check_seats(seats)
-                about = self._shown(spec, path, transcript, seats)
+                about = self._about(spec, path, transcript, seats)
                 earlier = earlier_turns(spec, transcript)
+                if not _writable(transcript.path):
+                    raise ValueError(f"{transcript.path} can't be written")
                 event = {
                     "kind": "loaded",
                     **about,
@@ -266,18 +268,27 @@ class Bench:
                 }
         except CANNOT_RUN as error:
             refusal = f"{path}: {error}"
-            self._afresh({"kind": "refused", "error": refusal})
-            return refusal
-        self._afresh(event)
-        return None
+            event = {"kind": "refused", "error": refusal}
+        with self._changed:
+            if self.running:  # started while this was checking, and the page is the run's
+                return "a moot is running; stop it first"
+            if self._generation != generation:
+                return "another file was loaded or run meanwhile; load this one again"
+            self._afresh(event)
+        return refusal
 
     # Running
 
     def start(self, path: str, turns: int | None = None, pace: float | None = None) -> str | None:
         """Run the moot at `path` in a thread of its own, going on from its transcript."""
+        if turns is not None and turns < 1:
+            return "turns is a whole number above zero"
+        if pace is not None and not 0 <= pace <= threading.TIMEOUT_MAX:  # NaN fails it too
+            return f"pace is a number of seconds, zero or more, up to {threading.TIMEOUT_MAX:.0f}"
         with self._changed:
-            if self.running:
+            if self._running:
                 return "a moot is already running; stop it first"
+            self._running = True
             self._stopping = False
             self._asked = None
             self._thread = threading.Thread(
@@ -288,14 +299,20 @@ class Bench:
         return None
 
     def _hold(self, path: str, turns: int | None, pace: float | None) -> None:
-        transcript: Transcript | None = None
+        token = otel_context.attach(started_in())
+        over: Event = {"kind": "failed", "error": "the moot's thread ended early"}
+        agents: dict[Path, Agent] = {}  # as the run loaded them
         try:
             spec = read_moot(path)
             transcript = Transcript(Path(path).parent / f"{spec.name}.jsonl")
-            held = transcript
+
+            def load(agent: Path) -> Agent:
+                agents[agent] = self._load(agent)
+                return agents[agent]
 
             def opened() -> None:
-                self._emit({"kind": "opened", **self._about(spec, path, held)})
+                seats = [Seat(p, agents[p.agent]) for p in spec.participants]
+                self._emit({"kind": "opened", **self._about(spec, path, transcript, seats)})
 
             def resumed(earlier: Sequence[Record]) -> None:
                 self._emit({"kind": "earlier", "turns": [_plain(r) for r in earlier]})
@@ -304,7 +321,7 @@ class Bench:
                 outcome = run(
                     spec,
                     transcript,
-                    load=self._load,
+                    load=load,
                     sleep=self._sleep,
                     watch=self._turned,
                     opened=opened,
@@ -313,17 +330,20 @@ class Bench:
                     pace=pace,
                     tracer=tracer,
                 )
-            self._emit({"kind": "ended", "summary": _summary(outcome, transcript.path)})
-        except Stopped:
-            where = "" if transcript is None else str(transcript.path)
-            self._emit({"kind": "stopped", "transcript": where})
+            if outcome.stopped_by == "request":
+                over = {"kind": "stopped", "transcript": str(transcript.path)}
+            else:
+                over = {"kind": "ended", "summary": _summary(outcome, transcript.path)}
         except CANNOT_RUN as error:
-            self._emit({"kind": "refused", "error": f"{path}: {error}"})
+            over = {"kind": "refused", "error": f"{path}: {error}"}
         except Exception as error:  # the page is the only one to tell
-            self._emit({"kind": "failed", "error": f"{type(error).__name__}: {error}"})
+            over = {"kind": "failed", "error": f"{type(error).__name__}: {error}"}
         finally:
-            with self._changed:
+            otel_context.detach(token)
+            with self._changed:  # in one step: no call finds it running after its closing event
+                self._running = False
                 self._gone.clear()  # every seat open again next time, as a resumed moot's are
+                self._emit(over)
 
     def _stopping_now(self) -> bool:
         """Whether Stop has been asked for; the caller holds the condition, or doesn't need to."""
@@ -332,7 +352,7 @@ class Bench:
     def _check_stopping(self) -> None:
         with self._changed:
             if self._stopping:
-                raise Stopped
+                raise StopRequested
 
     def _speaking(self, name: str) -> None:
         self._check_stopping()
@@ -353,11 +373,11 @@ class Bench:
     def stop(self) -> str | None:
         """Stop the moot once the turn in progress is written, or at once if a person is asked."""
         with self._changed:
-            if not self.running:
+            if not self._running:
                 return "no moot is running"
             self._stopping = True
+            self._events.append({"kind": "stopping"})
             self._changed.notify_all()
-        self._emit({"kind": "stopping"})
         return None
 
     # The person
@@ -383,7 +403,7 @@ class Bench:
             while asked.how is None:
                 if self._stopping_now():
                     self._asked = None
-                    raise Stopped
+                    raise StopRequested
                 if deadline is None:
                     self._changed.wait()
                 elif (left := deadline - time.monotonic()) > 0:
@@ -412,10 +432,12 @@ class Bench:
         return None
 
     def leave(self, name: str) -> str | None:
-        """The person leaves the run: this turn of theirs, if it's theirs now, and every later one fail."""
+        """The person leaves the run: their turn now, if it is, and every later one fail."""
         if not name:
             return "leave as whom?"
         with self._changed:
+            if not self._running:
+                return "no moot is running"
             self._gone.add(name)
             asked = self._asked
             if asked is not None and asked.name == name and asked.how is None:
@@ -449,7 +471,7 @@ class _Http(ThreadingHTTPServer):
         self.token = token
 
 
-class _Refused(ValueError):
+class _RefusedError(ValueError):
     """A call that isn't well formed: a 400, with why."""
 
 
@@ -458,14 +480,14 @@ def _field(body: dict[str, Any], key: str, kind: type | tuple[type, ...], *, nee
     if value is None and not needed:
         return None
     if isinstance(value, bool) or not isinstance(value, kind):
-        raise _Refused(f"{key!r} is missing or the wrong kind")
+        raise _RefusedError(f"{key!r} is missing or the wrong kind")
     return value
 
 
 class _Handler(BaseHTTPRequestHandler):
     server: _Http
 
-    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+    def log_message(self, format: str, *args: Any) -> None:
         """Quiet: the page shows what happens."""
         del format, args
 
@@ -487,7 +509,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _json(self, status: int, data: object) -> None:
         self._send(status, json.dumps(data).encode(), "application/json")
 
-    def do_GET(self) -> None:  # noqa: N802
+    def do_GET(self) -> None:
         """The page, and the stream of events it reads."""
         url = urlsplit(self.path)
         token = parse_qs(url.query).get("token", [None])[0]
@@ -524,7 +546,7 @@ class _Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             return
 
-    def do_POST(self) -> None:  # noqa: N802
+    def do_POST(self) -> None:
         """Load, start, stop, send and leave."""
         if not self._allowed(self.headers.get(TOKEN_HEADER)):
             self._json(403, {"error": "not allowed"})
@@ -534,7 +556,7 @@ class _Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(body, dict):
-                raise _Refused("the body is a JSON object")
+                raise _RefusedError("the body is a JSON object")
             path = urlsplit(self.path).path
             if path == "/load":
                 refusal = bench.load(_field(body, "path", str, needed=True))
@@ -555,7 +577,7 @@ class _Handler(BaseHTTPRequestHandler):
             else:
                 self._json(404, {"error": "no such call"})
                 return
-        except (ValueError, _Refused) as error:  # JSON's own errors are ValueErrors
+        except (ValueError, _RefusedError) as error:  # JSON's own errors are ValueErrors
             self._json(400, {"error": str(error)})
             return
         if refusal is None:
@@ -615,7 +637,12 @@ def main(moot: str | None, port: int, browser: bool) -> int:
     try:
         server.wait()
     except KeyboardInterrupt:
-        bench.stop()
+        if bench.stop() is None:
+            sys.stderr.write("stopping after the turn in progress; Ctrl-C again quits now\n")
+            with contextlib.suppress(KeyboardInterrupt):
+                while bench.running:
+                    bench.join(0.5)
         server.close()
         sys.stderr.write("stopped by Ctrl-C\n")
+        return 130
     return 0

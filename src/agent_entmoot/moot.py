@@ -25,7 +25,15 @@ Clock = Callable[[], datetime]
 Watcher = Callable[[Record], None]
 Recap = Callable[[Sequence[Record]], None]
 
-StoppedBy = Literal["turns", "phrase", "error", "failures"]
+StoppedBy = Literal["turns", "phrase", "error", "failures", "request"]
+
+
+class StopRequested(BaseException):
+    """Stops the moot, raised by a participant's backend, `watch` or `sleep`.
+
+    A BaseException: no turn records it as a failure. Raised in a turn, that turn isn't written, and
+    it's the same speaker's when the moot goes on.
+    """
 
 
 class MootCannotRunError(ValueError):
@@ -249,7 +257,8 @@ def run(
     check has passed, before the first turn, then `resumed` with the turns the transcript already
     held, if it held any, and `watch` with each record as it's written. `turns`
     and `pace` override the spec's. The moot is a span, and each turn a span inside it, made by
-    `tracer` (the program's, by default): see `tracing`.
+    `tracer` (the program's, by default): see `tracing`. `StopRequested`, raised by a participant's
+    backend, `watch` or `sleep`, stops the moot there, `stopped_by: request`.
     """
     seats = seats_for(spec, load)
     check_seats(seats)
@@ -293,7 +302,12 @@ def run(
             }
             span = tracing.start(using, f"turn {turn}", said)
             with trace.use_span(span, end_on_exit=True):
-                record = _take(spec, turn, at, seat, messages, span)
+                try:
+                    record = _take(spec, turn, at, seat, messages, span)
+                except StopRequested:
+                    span.set_attribute("agent_entmoot.not_taken", True)
+                    stopped_by = "request"
+                    break
                 in_a_row[seat.name] = 0 if record.ok else in_a_row[seat.name] + 1
                 cap = spec.failures_in_a_row
                 if spec.on_error == "continue" and not record.ok and in_a_row[seat.name] >= cap:
@@ -305,8 +319,12 @@ def run(
                 failed += 1
             transcript.append(record)
             taken = turn
+            requested = False
             if watch is not None:
-                watch(record)
+                try:
+                    watch(record)
+                except StopRequested:  # the turn is written: its own consequences come first
+                    requested = True
             if not record.ok and spec.on_error == "stop":
                 stopped_by = "error"
                 break
@@ -322,8 +340,15 @@ def run(
             if record.ok and spec.stop.phrase and spec.stop.phrase in record.text:
                 stopped_by = "phrase"
                 break
-            if turn < most and wait > 0:
-                sleep(wait)
+            if turn < most:
+                try:
+                    if wait > 0 and not requested:
+                        sleep(wait)
+                except StopRequested:
+                    requested = True
+                if requested:
+                    stopped_by = "request"
+                    break
         moot.set_attribute("agent_entmoot.turns", taken - before)  # this run's: its trace's own
         moot.set_attribute("agent_entmoot.failed", failed)
         moot.set_attribute("agent_entmoot.stopped_by", stopped_by)

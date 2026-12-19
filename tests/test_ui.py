@@ -1,4 +1,4 @@
-"""The bench: a local page that runs a moot, shows its turns as they're taken, and seats a person."""
+"""The bench: a local page that runs a moot, shows its turns and seats a person."""
 
 from __future__ import annotations
 
@@ -9,9 +9,10 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import agent_commons
 import pytest
 
-from agent_entmoot import ui
+from agent_entmoot import moot, ui
 from agent_entmoot.cli import main
 from agent_entmoot.transcript import Record
 
@@ -125,16 +126,20 @@ def test_loading_refuses_a_moot_that_cannot_run(bench: ui.Bench, tmp_path: Path)
 
 
 def test_loading_refuses_a_person_with_a_bad_wait(bench: ui.Bench, with_you: Path) -> None:
-    _write(with_you.parent / "you.yaml", "name: guest\nbackend: human\ninstructions: x\n"
-           "options: {wait: -1}\n")
+    _write(
+        with_you.parent / "you.yaml",
+        "name: guest\nbackend: human\ninstructions: x\noptions: {wait: -1}\n",
+    )
     refusal = bench.load(str(with_you))
     assert refusal is not None
     assert "guest: 'options.wait' is a number of seconds above zero" in refusal
 
 
 def test_loading_refuses_an_option_a_person_does_not_take(bench: ui.Bench, with_you: Path) -> None:
-    _write(with_you.parent / "you.yaml", "name: guest\nbackend: human\ninstructions: x\n"
-           "options: {colour: red}\n")
+    _write(
+        with_you.parent / "you.yaml",
+        "name: guest\nbackend: human\ninstructions: x\noptions: {colour: red}\n",
+    )
     refusal = bench.load(str(with_you))
     assert refusal is not None
     assert "guest: unknown option 'colour'" in refusal
@@ -271,8 +276,10 @@ def test_sending_an_empty_box_passes(bench: ui.Bench, with_you: Path) -> None:
 
 
 def test_a_turn_not_sent_in_time_passes(bench: ui.Bench, with_you: Path) -> None:
-    _write(with_you.parent / "you.yaml", "name: guest\nbackend: human\ninstructions: x\n"
-           "options: {wait: 0.05}\n")
+    _write(
+        with_you.parent / "you.yaml",
+        "name: guest\nbackend: human\ninstructions: x\noptions: {wait: 0.05}\n",
+    )
     bench.start(str(with_you))
     events = _until(bench, lambda es: len(_turns(es)) >= 3)
     assert _turns(events)[2]["text"] == ""
@@ -294,11 +301,20 @@ def test_a_person_who_leaves_fails_their_turns_from_then_on(
 
 
 def test_a_person_can_leave_before_their_turn(bench: ui.Bench, with_you: Path) -> None:
-    assert bench.leave("guest") is None
-    bench.start(str(with_you))
+    bench.start(str(with_you), pace=0.2)
+    _until(bench, _asked)
+    bench.send("guest", "One thing first.")
+    _until(bench, lambda es: len(_turns(es)) >= 3)
+    assert bench.leave("guest") is None  # while the agents talk
     events = _until(bench, _over)
-    assert not _asked(events)
-    assert [t["ok"] for t in _turns(events) if t["speaker"] == "guest"] == [False, False]
+    assert sum(1 for e in events if e["kind"] == "asking") == 1
+    assert [t["ok"] for t in _turns(events) if t["speaker"] == "guest"] == [True, False]
+
+
+def test_leaving_between_runs_is_refused_and_costs_nothing(bench: ui.Bench, with_you: Path) -> None:
+    assert bench.leave("guest") == "no moot is running"
+    bench.start(str(with_you))
+    assert _until(bench, _asked)[-1]["name"] == "guest"
 
 
 def test_leaving_names_a_person(bench: ui.Bench) -> None:
@@ -363,7 +379,7 @@ def test_a_resumed_run_shows_the_turns_before_it(bench: ui.Bench, hello_copy: Pa
 def test_a_run_that_fails_says_why(
     bench: ui.Bench, hello_copy: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def broken(*args: object, **kwargs: object) -> None:
+    def broken(*_: object, **__: object) -> None:
         raise RuntimeError("the scheduler fell over")
 
     monkeypatch.setattr(ui, "run", broken)
@@ -501,12 +517,12 @@ def test_the_bench_is_served_until_ctrl_c(
 ) -> None:
     opened: list[str] = []
 
-    def interrupted(self: ui.Server) -> None:
+    def interrupted(_: ui.Server) -> None:
         raise KeyboardInterrupt
 
     monkeypatch.setattr(ui.Server, "wait", interrupted)
     monkeypatch.setattr("webbrowser.open", opened.append)
-    assert ui.main(str(hello), 0, True) == 0
+    assert ui.main(str(hello), 0, True) == 130
     err = capsys.readouterr().err
     assert err.startswith("The bench is at http://127.0.0.1:")
     assert err.endswith("stopped by Ctrl-C\n")
@@ -520,3 +536,116 @@ def test_a_port_in_use_is_refused(
     server, _ = served
     assert ui.main(None, server.port, False) == 1
     assert f"can't serve on port {server.port}" in capsys.readouterr().err
+
+
+# What the review of the bench found.
+
+
+def test_a_start_during_a_load_keeps_the_runs_events(
+    bench: ui.Bench, with_you: Path, hello_copy: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checked = moot.check_seats
+
+    def slow(seats: Any) -> None:
+        monkeypatch.setattr(ui, "check_seats", checked)
+        bench.start(str(with_you))
+        _until(bench, _asked)
+        checked(seats)
+
+    monkeypatch.setattr(ui, "check_seats", slow)
+    assert bench.load(str(hello_copy)) == "a moot is running; stop it first"
+    assert _kinds(_events(bench))[0] == "opened"
+
+
+def test_stopping_is_said_before_stopped(
+    bench: ui.Bench, with_you: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    emit = bench._emit
+
+    def late(event: Event) -> None:
+        if event["kind"] == "stopping":
+            time.sleep(0.2)  # the moot's thread gets there first
+        emit(event)
+
+    monkeypatch.setattr(bench, "_emit", late)
+    bench.start(str(with_you))
+    _until(bench, _asked)
+    bench.stop()
+    kinds = _kinds(_until(bench, _over))
+    assert kinds[-2:] == ["stopping", "stopped"]
+
+
+@pytest.mark.parametrize(
+    ("turns", "pace", "refusal"),
+    [
+        (0, None, "turns is a whole number above zero"),
+        (None, -1, "pace is a number of seconds, zero or more"),
+        (None, float("nan"), "pace is a number of seconds, zero or more"),
+        (None, 1e10, "pace is a number of seconds, zero or more"),
+    ],
+)
+def test_turns_and_pace_out_of_range_are_refused(
+    bench: ui.Bench, hello_copy: Path, turns: int | None, pace: float | None, refusal: str
+) -> None:
+    said = bench.start(str(hello_copy), turns=turns, pace=pace)
+    assert said is not None
+    assert said.startswith(refusal)
+    assert not bench.running
+
+
+@pytest.mark.enable_socket
+def test_ctrl_c_waits_for_the_moot_to_stop(
+    with_you: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    benches: list[ui.Bench] = []
+    serve = ui.serve
+
+    def served(bench: ui.Bench, port: int) -> ui.Server:
+        benches.append(bench)
+        return serve(bench, port)
+
+    def interrupted(_: ui.Server) -> None:
+        benches[0].start(str(with_you))
+        _until(benches[0], _asked)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ui, "serve", served)
+    monkeypatch.setattr(ui.Server, "wait", interrupted)
+    assert ui.main(None, 0, False) == 130
+    assert not benches[0].running
+    assert _kinds(_events(benches[0]))[-1] == "stopped"
+    assert "stopped by Ctrl-C" in capsys.readouterr().err
+
+
+def test_a_run_joins_the_trace_its_environment_names(
+    bench: ui.Bench, hello_copy: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TRACEPARENT", f"00-{'ab' * 16}-{'cd' * 8}-01")
+    bench.start(str(hello_copy), turns=1)
+    assert _turns(_until(bench, _over))[0]["trace_id"] == "ab" * 16
+
+
+def test_a_start_loads_each_agent_once(
+    bench: ui.Bench, hello_copy: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    loaded: list[str] = []
+    load = agent_commons.load
+
+    def counted(path: Path) -> Any:
+        loaded.append(Path(path).name)
+        return load(path)
+
+    monkeypatch.setattr(ui, "load_agent", counted)
+    bench.start(str(hello_copy), turns=1)
+    events = _until(bench, _over)
+    assert sorted(loaded) == ["greeter.yaml", "poet.yaml", "skeptic.yaml"]
+    assert [p["name"] for p in events[0]["participants"]] == ["greeter", "skeptic", "bard"]
+
+
+def test_loading_refuses_a_transcript_that_cannot_be_written(
+    bench: ui.Bench, hello_copy: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ui, "_writable", lambda _: False, raising=False)
+    refusal = bench.load(str(hello_copy))
+    assert refusal is not None
+    assert refusal.endswith("hello.jsonl can't be written")
