@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Entmoot</title>
+<style>
+  :root {
+    --bg: #fafaf8; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e2dc;
+    --accent: #2f6f4f; --warn: #a23b2a; --you: #f1f6f2; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161615; --panel: #1f1f1d; --ink: #ecebe6; --muted: #9a9993; --line: #33332f;
+            --accent: #7cc39b; --warn: #f08a77; --you: #1f2a23; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line);
+           padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  header h1 { font-size: 16px; margin: 0 12px 0 0; }
+  input, textarea, button { font: inherit; color: inherit; }
+  input[type=text] { flex: 1 1 320px; min-width: 200px; }
+  input, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+  input[type=number] { width: 80px; }
+  label { color: var(--muted); font-size: 13px; display: flex; gap: 4px; align-items: center; }
+  button { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  #status { flex-basis: 100%; color: var(--muted); font-size: 13px; min-height: 1.5em; }
+  #status.bad { color: var(--warn); }
+  main { max-width: 880px; margin: 0 auto; padding: 16px 16px 280px; }
+  .who { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+  .turn { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
+  .turn .head { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--muted); }
+  .turn .head b { color: var(--ink); font-size: 14px; }
+  .turn .text { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
+  .turn.person { background: var(--you); }
+  .turn.failed { border-color: var(--warn); }
+  .turn.failed .text { color: var(--warn); }
+  .turn.pass .text { color: var(--muted); font-style: italic; }
+  details { margin-top: 6px; font-size: 13px; }
+  details pre { font: 12px/1.4 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg);
+                border: 1px solid var(--line); border-radius: 6px; padding: 6px; max-height: 240px; overflow: auto; }
+  .note { color: var(--muted); font-size: 13px; text-align: center; margin: 10px 0; }
+  .note.bad { color: var(--warn); }
+  #people { position: fixed; bottom: 0; left: 0; right: 0; background: var(--panel); border-top: 1px solid var(--line); }
+  .seat { max-width: 880px; margin: 0 auto; padding: 10px 16px; }
+  .seat + .seat { border-top: 1px solid var(--line); }
+  .seat .row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; font-size: 13px; color: var(--muted); }
+  .seat .row b { color: var(--ink); }
+  .seat .clock { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .seat.asked .clock { color: var(--accent); font-weight: 600; }
+  .seat.late .clock { color: var(--warn); }
+  .seat .brief { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .seat textarea { width: 100%; min-height: 72px; resize: vertical; }
+  .seat .buttons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent Entmoot</h1>
+  <input type="text" id="path" placeholder="A moot file, or a transcript (.jsonl) to read" spellcheck="false">
+  <button id="load">Load</button>
+  <label>Turns <input type="number" id="turns" min="1" placeholder="moot's"></label>
+  <label>Pace <input type="number" id="pace" min="0" step="any" placeholder="moot's"></label>
+  <button id="start" class="primary">Start</button>
+  <button id="stop" disabled>Stop</button>
+  <div id="status"></div>
+</header>
+<main>
+  <div id="who" class="who"></div>
+  <div id="turns-list"></div>
+  <div id="speaking" class="note"></div>
+</main>
+<div id="people"></div>
+<script>
+"use strict";
+const token = new URLSearchParams(location.search).get("token") || "";
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined && text !== null) node.textContent = text;
+  return node;
+};
+
+let persons = new Set();   // the people's names in the moot shown
+let seats = {};            // name -> {box, button, clock, row, brief, deadline}
+let running = false;
+let ticking = null;
+
+function status(text, bad) {
+  $("status").textContent = text || "";
+  $("status").className = bad ? "bad" : "";
+}
+
+async function call(path, body) {
+  let response;
+  try {
+    response = await fetch(path, {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "X-Entmoot-Token": token},
+      body: JSON.stringify(body || {}),
+    });
+  } catch {
+    status("The bench isn't answering. Is the command still running?", true);
+    return false;
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) status(data.error || `${path}: ${response.status}`, true);
+  return response.ok;
+}
+
+function setRunning(on) {
+  running = on;
+  $("start").disabled = on;
+  $("load").disabled = on;
+  $("stop").disabled = !on;
+  for (const seat of Object.values(seats)) seat.leave.disabled = !on;
+  if (!on) $("speaking").textContent = "";
+}
+
+function numberOf(id) {
+  const value = $(id).value.trim();
+  return value === "" ? null : Number(value);
+}
+
+$("load").onclick = () => { if ($("path").value.trim()) call("/load", {path: $("path").value.trim()}); };
+$("path").addEventListener("keydown", (e) => { if (e.key === "Enter") $("load").click(); });
+$("start").onclick = () => {
+  const path = $("path").value.trim();
+  if (!path) { status("Name a moot file first.", true); return; }
+  if (path.endsWith(".jsonl")) { status("A transcript is only read; start its moot file.", true); return; }
+  call("/start", {path, turns: numberOf("turns"), pace: numberOf("pace")});
+};
+$("stop").onclick = () => call("/stop");
+
+function clear() {
+  $("turns-list").replaceChildren();
+  $("who").textContent = "";
+  $("speaking").textContent = "";
+}
+
+function showOpening(about) {
+  $("path").value = about.path;
+  const names = about.participants.map((p) => p.person ? `${p.name} (you)` : p.name);
+  $("who").textContent = `${about.moot}: ${names.join(", ")}. Transcript: ${about.transcript}`;
+  addTurn({turn: 0, speaker: about.host, text: about.opening, ok: true});
+  persons = new Set(about.participants.filter((p) => p.person).map((p) => p.name));
+  buildSeats(about.participants.filter((p) => p.person));
+}
+
+function addTurn(record) {
+  const card = el("div", "turn");
+  if (persons.has(record.speaker)) card.classList.add("person");
+  const head = el("div", "head");
+  head.append(el("span", null, `[${record.turn}]`), el("b", null, record.speaker));
+  const meta = [];
+  if (record.model) meta.push(record.model);
+  if (record.input_tokens || record.output_tokens) meta.push(`${record.input_tokens} in, ${record.output_tokens} out`);
+  if (meta.length) head.append(el("span", null, meta.join(" · ")));
+  card.append(head);
+  let text = record.text;
+  if (!record.ok) {
+    card.classList.add("failed");
+    text = `Failed${record.unseated ? ", and loses the seat" : ""}: ${record.error || ""}`;
+  } else if (!text) {
+    card.classList.add("pass");
+    text = record.actions && record.actions.length ? "Said nothing, after its actions." : "Passes.";
+  }
+  card.append(el("div", "text", text));
+  if (record.actions && record.actions.length) {
+    const more = el("details");
+    more.append(el("summary", null, `${record.actions.length} action${record.actions.length > 1 ? "s" : ""}`));
+    for (const action of record.actions) {
+      more.append(el("pre", null, `${action.tool}${action.ok === false ? " (failed)" : ""}\n` +
+        `in: ${JSON.stringify(action.input, null, 2)}\nout: ${JSON.stringify(action.output, null, 2)}`));
+    }
+    card.append(more);
+  }
+  const nearBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 120;
+  $("turns-list").append(card);
+  if (nearBottom) window.scrollTo(0, document.body.scrollHeight);
+}
+
+function note(text, bad) {
+  $("turns-list").append(el("div", bad ? "note bad" : "note", text));
+}
+
+// A person's box: open to typing at any time, Send only on their turn, a countdown while it is.
+
+function buildSeats(people) {
+  const drafts = {};
+  for (const [name, seat] of Object.entries(seats)) drafts[name] = seat.box.value;
+  seats = {};
+  $("people").replaceChildren();
+  for (const person of people) {
+    const root = el("div", "seat");
+    const row = el("div", "row");
+    const clock = el("span", "clock");
+    row.append(el("b", null, person.name), el("span", null, person.wait ? `${person.wait}s to send on your turn` : "no time limit"), clock);
+    const brief = el("div", "brief");
+    const box = el("textarea");
+    box.placeholder = "Type any time. Send works on your turn; an empty box passes. Ctrl+Enter sends.";
+    box.value = drafts[person.name] || "";
+    const buttons = el("div", "buttons");
+    const leave = el("button", null, "Leave");
+    const send = el("button", "primary", "Send");
+    send.disabled = true;
+    leave.disabled = !running;
+    buttons.append(leave, send);
+    root.append(row, brief, box, buttons);
+    $("people").append(root);
+    const seat = {root, box, send, leave, clock, brief, deadline: null, asked: false};
+    seats[person.name] = seat;
+    const label = () => { send.textContent = box.value.trim() ? "Send" : "Pass"; };
+    box.addEventListener("input", label);
+    label();
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !send.disabled) { e.preventDefault(); send.click(); }
+    });
+    send.onclick = async () => {
+      send.disabled = true;
+      if (await call("/send", {name: person.name, text: box.value})) { box.value = ""; label(); }
+      else if (seat.asked) send.disabled = false;
+    };
+    leave.onclick = () => {
+      if (confirm(`Leave the moot? ${person.name}'s turns fail for the rest of this run.`)) call("/leave", {name: person.name});
+    };
+  }
+  document.querySelector("main").style.paddingBottom = `${Math.max(120, $("people").offsetHeight + 40)}px`;
+}
+
+function asked(event) {
+  const seat = seats[event.name];
+  if (!seat) return;
+  seat.asked = true;
+  seat.send.disabled = false;
+  seat.root.classList.add("asked");
+  seat.root.classList.remove("late");
+  if (event.brief) seat.brief.textContent = `Your brief: ${event.brief}`;
+  seat.deadline = event.left === null ? null : performance.now() + event.left * 1000;
+  $("speaking").textContent = `Your turn, ${event.name}.`;
+  seat.box.focus();
+  tick();
+}
+
+function answered(event) {
+  const seat = seats[event.name];
+  if (!seat) return;
+  seat.asked = false;
+  seat.deadline = null;
+  seat.send.disabled = true;
+  seat.root.classList.remove("asked");
+  seat.clock.textContent = event.how === "timed out" ? "Time ran out: your turn passed. What you typed is still here." : "";
+  if (event.how === "timed out") seat.root.classList.add("late");
+  $("speaking").textContent = "";
+}
+
+function tick() {
+  let any = false;
+  for (const seat of Object.values(seats)) {
+    if (!seat.asked) continue;
+    any = true;
+    if (seat.deadline === null) { seat.clock.textContent = "Your turn"; continue; }
+    const left = Math.max(0, Math.ceil((seat.deadline - performance.now()) / 1000));
+    const minutes = Math.floor(left / 60), seconds = String(left % 60).padStart(2, "0");
+    seat.clock.textContent = `${minutes}:${seconds} left to send`;
+    if (left === 0) seat.send.disabled = true;
+  }
+  if (any && !ticking) ticking = setInterval(tick, 250);
+  if (!any && ticking) { clearInterval(ticking); ticking = null; }
+}
+
+// The events
+
+function handle(event) {
+  switch (event.kind) {
+    case "reset": clear(); setRunning(false); status(""); break;
+    case "loaded":
+      showOpening(event);
+      for (const record of event.turns) addTurn(record);
+      status(`Loaded${event.going_on ? event.going_on.replace(/^;/, ":") : ", with no turns yet"}.`);
+      break;
+    case "transcript":
+      $("path").value = event.path;
+      persons = new Set(); buildSeats([]);
+      $("who").textContent = `Reading ${event.path}`;
+      for (const record of event.turns) addTurn(record);
+      status(`${event.turns.length} turns.`);
+      break;
+    case "refused": status(event.error, true); setRunning(false); break;
+    case "opened": setRunning(true); showOpening(event); status("Running."); break;
+    case "earlier":
+      for (const record of event.turns) addTurn(record);
+      note(`Going on after turn ${event.turns[event.turns.length - 1].turn}.`);
+      break;
+    case "speaking": $("speaking").textContent = `${event.name} is taking its turn…`; break;
+    case "turn": $("speaking").textContent = ""; addTurn(event.record); break;
+    case "asking": asked(event); break;
+    case "answered": answered(event); break;
+    case "stopping": status("Stopping once the turn in progress is written…"); break;
+    case "stopped":
+      setRunning(false); note("Stopped. Start goes on from here.");
+      for (const name of Object.keys(seats)) answered({name, how: "stopped"});
+      status("Stopped.");
+      break;
+    case "ended": setRunning(false); note(event.summary); status("Ended."); break;
+    case "failed": setRunning(false); note(event.error, true); status(event.error, true); break;
+  }
+}
+
+function listen() {
+  const stream = new EventSource(`/events?token=${encodeURIComponent(token)}`);
+  stream.onmessage = (message) => handle(JSON.parse(message.data));
+  stream.onerror = () => status(stream.readyState === EventSource.CLOSED
+    ? "Lost the bench. If it was started again, open the address it printed."
+    : "Lost the bench; trying again…", true);
+}
+
+if (!token) status("Open the address the command printed: it has the token.", true);
+else listen();
+</script>
+</body>
+</html>

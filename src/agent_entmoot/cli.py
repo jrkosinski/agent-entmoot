@@ -1,4 +1,4 @@
-"""The `agent-entmoot` command: check a moot, run it, render its transcript."""
+"""The `agent-entmoot` command: check a moot, run it, render its transcript, or serve the bench."""
 
 from __future__ import annotations
 
@@ -244,6 +244,14 @@ def parser() -> argparse.ArgumentParser:
     rend = commands.add_parser("render", help="write a transcript as Markdown")
     rend.add_argument("transcript", help="the JSONL file")
     rend.add_argument("-o", "--out", help="the Markdown file (default: standard output)")
+    bench = commands.add_parser(
+        "ui", help="serve the bench, a page on this machine for running moots and taking a seat"
+    )
+    bench.add_argument("moot", nargs="?", help="a moot file to show first")
+    bench.add_argument("--port", type=int, default=8765, help="the port (default: 8765)")
+    bench.add_argument(
+        "--no-browser", action="store_true", help="print the page's address without opening it"
+    )
     return top
 
 
@@ -254,6 +262,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _check(args.moot, args.transcript)
     if args.command == "run":
         return _run(args.moot, args.transcript, args.turns, args.pace, args.quiet)
+    if args.command == "ui":
+        from . import ui  # the bench imports this module
+
+        return ui.main(args.moot, args.port, not args.no_browser)
     return _render(args.transcript, args.out)
 
 

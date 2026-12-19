@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from importlib.metadata import version
 
-from .moot import Outcome, run
+from .moot import Outcome, StopRequested, run
 from .spec import MootSpec, MootSpecError, Participant, Stop, parse_moot, read_moot
 from .transcript import Record, Transcript, render
 
@@ -25,6 +25,7 @@ __all__ = [
     "Participant",
     "Record",
     "Stop",
+    "StopRequested",
     "Transcript",
     "__version__",
     "parse_moot",

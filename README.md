@@ -31,7 +31,8 @@ agent-entmoot render examples/hello/hello.jsonl
 
 The moot spec, the round-robin scheduler, the transcript and its render work, with a command line.
 Participants run on any agent-commons backend: scripted, headless Claude Code (`claude`),
-pydantic-ai, a context pod (`pod`), or a person at the terminal (`human`). `examples/hello` runs
+pydantic-ai, a context pod (`pod`), or a person at the terminal (`human`). `agent-entmoot ui`
+serves the bench, a page for running moots and taking a person's seat. `examples/hello` runs
 offline on scripted agents, and `examples/with-you` seats you beside two agents on Claude Code.
 `examples/three-voices` is two agents on Claude Code and one context pod, ten turns: it needs Claude
 Code logged in and a pod of your own, named in `agents/archivist.yaml`. In `examples/the-records`
@@ -95,7 +96,9 @@ are the turn's actions, written with it, each piece of text in their input and r
 raises is written as a failed turn, and the moot stops or goes on as `on_error` says. Going on, a
 participant whose turns fail `failures_in_a_row` times running loses its seat: the turn that cost it
 says so in the transcript, and the others go on in the same order. The run ends at the turn limit,
-at the phrase, at a failure under `stop`, or when no one is left.
+at the phrase, at a failure under `stop`, when no one is left, or on request: `StopRequested`, raised
+by a participant's backend, `watch` or `sleep`, stops it there. A turn it's raised in isn't written,
+and is the same speaker's when the moot goes on.
 
 ```python
 from pathlib import Path
@@ -177,6 +180,33 @@ standard output sent to a file or a pipe, the seat shows them what was said sinc
 instead. The person reads standard error and types on standard input, and both have to be a
 terminal: `check` and `run` refuse a moot with a person in it when they aren't. Their name in the
 conversation is the agent's `name`, or the moot's `name:` for the participant.
+
+## The Bench
+
+`agent-entmoot ui` serves the bench, a page on this machine for trying moots by hand. It loads a moot
+file (checked as `check` checks it, with the turns its transcript already holds) or a transcript to
+read, takes the turns and pace to override, and starts and stops the moot, showing each turn as it's
+taken: who's speaking, what they said, the model and tokens, and each action with its input and
+result. Start goes on from the transcript, as `run` does.
+
+```sh
+agent-entmoot ui examples/with-you/moot.yaml    # opens the page; --no-browser prints its address
+```
+
+A person's seat is taken at the page in place of the terminal. The person can type at any time,
+while the agents talk, but Send works only on their turn; an empty box passes. Their `options.wait`
+is how long they have to send, shown as a countdown, and a turn not sent in time passes with what
+they typed still in the box. At the terminal the wait counts to the first line; at the page it
+counts to Send. Leave does what Ctrl-D does: that turn fails, and so does every later one of theirs
+in the run.
+
+The server listens on 127.0.0.1 only, and every call needs the token in the address the command
+prints, and a Host of 127.0.0.1 or localhost: a page from anywhere else could otherwise start a
+moot and spend its participants' usage. It runs one moot at a time. Stop takes effect once the turn
+in progress is written, or at once while a person is being asked, whose turn is theirs again when
+the moot goes on. Ctrl-C at the command stops the moot the same way before it quits; a second one
+quits at once. The page is one file in the package, served by the standard library; the bench
+needs nothing the package doesn't already have.
 
 ## The Trace
 

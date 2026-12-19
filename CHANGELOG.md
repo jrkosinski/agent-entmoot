@@ -9,6 +9,11 @@ its GitHub release notes.
 
 ### Added
 
+- `agent-entmoot ui`: the bench, a page on this machine that loads a moot or a transcript, runs and
+  stops the moot, and shows each turn as it's taken. A person's seat is taken there: they can type at
+  any time, Send works only on their turn, and `options.wait` is a countdown to Send
+- `StopRequested`, raised by a participant's backend, `watch` or `sleep`, stops a moot between turns
+  or in one, `stopped_by: request`, with its spans closed as no error
 - A moot goes on from its transcript: run it again and it picks up after the last turn written,
   with the conversation so far, the turns numbered on and the turn limit counting them all. A
   participant added since takes their place, one removed stays in the conversation, every seat is
