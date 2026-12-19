@@ -209,7 +209,7 @@ function buildSeats(people) {
     row.append(el("b", null, person.name), el("span", null, person.wait ? `${person.wait}s to send on your turn` : "no time limit"), clock);
     const brief = el("div", "brief");
     const box = el("textarea");
-    box.placeholder = "Type any time. Send works on your turn; an empty box passes. Ctrl+Enter sends.";
+    box.placeholder = "Type any time. On your turn, Enter sends; Shift+Enter starts a new line.";
     box.value = drafts[person.name] || "";
     const buttons = el("div", "buttons");
     const leave = el("button", null, "Leave");
@@ -225,7 +225,11 @@ function buildSeats(people) {
     box.addEventListener("input", label);
     label();
     box.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !send.disabled) { e.preventDefault(); send.click(); }
+      // Enter sends, Shift+Enter is a new line. An empty box passes only by the button, and an Enter
+      // that picks a word in an input method isn't a send (229 is how Safari marks it).
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      if (!send.disabled && box.value.trim()) send.click();
     });
     send.onclick = async () => {
       send.disabled = true;
@@ -249,7 +253,8 @@ function asked(event) {
   if (event.brief) seat.brief.textContent = `Your brief: ${event.brief}`;
   seat.deadline = event.left === null ? null : performance.now() + event.left * 1000;
   $("speaking").textContent = `Your turn, ${event.name}.`;
-  seat.box.focus();
+  // Not while someone is typing in another person's box: their Enter would send this one.
+  if (!Object.values(seats).some((s) => s !== seat && s.box === document.activeElement)) seat.box.focus();
   tick();
 }
 
