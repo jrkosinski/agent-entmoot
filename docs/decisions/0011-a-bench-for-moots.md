@@ -1,6 +1,6 @@
 # 0011: A Bench for Moots, With a Seat at the Page
 
-Decided 2026-12-19.
+Decided 2026-12-19. When a person can send was changed the same day by 0012.
 
 ## Decision
 

@@ -14,7 +14,9 @@ a change answers it.
   agent's own process as well: a turn that breaks on it would be written as failed, and the order
   moves past that agent when the moot goes on. Not tried live
 - **Two pages on one bench.** Both show the same events, and both can send for the same person;
-  the first to send takes the turn, and the other is told it isn't theirs
+  the first to send takes the turn, and what the other sends is queued for the next
+- **The queue is in memory.** What a person has queued is lost when the bench quits, with no word
+  about it, and a message can't be taken back once it's queued
 - **One option, two clocks.** A person's `wait` counts to the first line at the terminal and to
   Send at the page. A moot written for one reads a little differently at the other
 
