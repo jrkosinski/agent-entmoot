@@ -96,7 +96,7 @@ const el = (tag, cls, text) => {
 };
 
 let persons = new Set();   // the people's names in the moot shown
-let seats = {};            // name -> {root, box, send, leave, clock, queued, deadline, asked, sent}
+let seats = {};            // name -> {root, box, send, leave, clock, queued, deadline, asked, answering, sent}
 let running = false;
 let ticking = null;
 
@@ -222,7 +222,7 @@ function buildSeats(people) {
     buttons.append(leave, send);
     root.append(row, brief, queued, box, buttons);
     $("people").append(root);
-    const seat = {root, box, send, leave, clock, queued, deadline: null, asked: false, sent: Promise.resolve()};
+    const seat = {root, box, send, leave, clock, queued, deadline: null, asked: false, answering: false, sent: Promise.resolve()};
     seats[person.name] = seat;
     box.addEventListener("input", () => button(seat));
     button(seat);
@@ -236,10 +236,13 @@ function buildSeats(people) {
     send.onclick = () => {
       const text = box.value;
       box.value = "";
+      seat.answering = seat.asked;  // until the bench says so: a second click isn't a pass
+      if (!seat.asked) { seat.clock.textContent = ""; seat.root.classList.remove("late"); }
       button(seat);
       seat.sent = seat.sent.then(async () => {  // after the one before: they're posted in order
         if (await call("/send", {name: person.name, text})) return;
         box.value = [text, box.value].filter(Boolean).join("\n");  // refused: theirs to send again
+        seat.answering = false;
         button(seat);
       });
     };
@@ -257,7 +260,7 @@ function clearPeople() {  // the last turn stays above the people's boxes
 function button(seat) {
   const empty = !seat.box.value.trim();
   seat.send.textContent = empty && seat.asked ? "Pass" : "Send";
-  seat.send.disabled = empty && !seat.asked;
+  seat.send.disabled = empty && (!seat.asked || seat.answering);
 }
 
 function queued(event) {
@@ -265,7 +268,7 @@ function queued(event) {
   if (!seat) return;
   seat.queued.replaceChildren();
   if (event.texts.length) {
-    seat.queued.append("Queued, to be posted as one message at your next turn:");
+    seat.queued.append(event.left ? "Kept for when the moot is run again:" : "Queued, to be posted as one message at your next turn:");
     for (const text of event.texts) seat.queued.append(el("div", null, text));
     seat.queued.scrollTop = seat.queued.scrollHeight;
   }
@@ -276,6 +279,7 @@ function asked(event) {
   const seat = seats[event.name];
   if (!seat) return;
   seat.asked = true;
+  seat.answering = false;
   button(seat);
   seat.root.classList.add("asked");
   seat.root.classList.remove("late");
@@ -289,7 +293,7 @@ function asked(event) {
 function answered(event) {
   const seat = seats[event.name];
   if (!seat) return;
-  seat.asked = false;
+  seat.asked = seat.answering = false;
   seat.deadline = null;
   button(seat);
   seat.root.classList.remove("asked");

@@ -286,6 +286,20 @@ def test_queued_messages_wait_out_a_stop(bench: ui.Bench, with_you: Path) -> Non
     assert _turns(events)[-1]["text"] == "Before it starts.\n\nWhile it's stopped."
 
 
+def test_someone_who_left_cannot_send_and_their_queue_is_kept(
+    bench: ui.Bench, with_you: Path
+) -> None:
+    bench.start(str(with_you), pace=0.3)
+    _until(bench, lambda es: len(_turns(es)) == 1)
+    bench.send("guest", "Before I go.")
+    bench.leave("guest")
+    assert bench.send("guest", "Wait.") == "guest left the moot; send when it's run again"
+    said = [e for e in _events(bench) if e["kind"] == "queued"][-1]
+    assert said == {"kind": "queued", "name": "guest", "texts": ["Before I go."], "left": True}
+    _until(bench, _over)
+    assert bench.send("guest", "Back.") is None  # every seat is open again
+
+
 def test_queued_messages_stay_with_their_moot(
     bench: ui.Bench, with_you: Path, tmp_path: Path
 ) -> None:

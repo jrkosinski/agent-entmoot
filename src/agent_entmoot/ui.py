@@ -249,7 +249,7 @@ class Bench:
 
     def _queue_event(self, name: str) -> Event:
         texts = list(self._queued.get((self._shown, name), ()))
-        return {"kind": "queued", "name": name, "texts": texts}
+        return {"kind": "queued", "name": name, "texts": texts, "left": name in self._gone}
 
     def _show(self, about: Event) -> None:
         """Add the event that shows a moot, then its people's queues. The caller holds the lock."""
@@ -449,6 +449,8 @@ class Bench:
         with self._changed:
             if name not in self._people:
                 return f"no person here is named {name}"
+            if name in self._gone:
+                return f"{name} left the moot; send when it's run again"
             asked = self._asked
             if asked is not None and asked.name == name and asked.how is None:
                 asked.text = said
@@ -469,6 +471,8 @@ class Bench:
             if not self._running:
                 return "no moot is running"
             self._gone.add(name)
+            if (self._shown, name) in self._queued:
+                self._emit(self._queue_event(name))  # kept for the next run, and said so
             asked = self._asked
             if asked is not None and asked.name == name and asked.how is None:
                 asked.how = "left"
