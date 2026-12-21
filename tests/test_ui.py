@@ -6,11 +6,14 @@ import http.client
 import json
 import time
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import agent_commons
 import pytest
+from agent_commons.registry import TurnFailed
 
 from agent_entmoot import moot, ui
 from agent_entmoot.cli import main
@@ -719,3 +722,239 @@ def test_loading_refuses_a_transcript_that_cannot_be_written(
     refusal = bench.load(str(hello_copy))
     assert refusal is not None
     assert refusal.endswith("hello.jsonl can't be written")
+
+
+# Usage limits, waited out when the page's box says to.
+
+LIMIT = "You've hit your 5-hour limit · resets {at} (Asia/Bangkok) · out of usage credits"
+BANGKOK = ZoneInfo("Asia/Bangkok")
+
+
+def _at(text: str) -> datetime:
+    return datetime.fromisoformat(text).replace(tzinfo=BANGKOK)
+
+
+def test_a_usage_limit_is_told_from_other_failures() -> None:
+    assert ui.hit_limit(LIMIT.format(at="11:20pm"))
+    assert ui.hit_limit("You've hit your weekly limit · resets Dec 25, 7am (Asia/Bangkok)")
+    assert not ui.hit_limit("the pod timed out after 600 seconds")
+    assert not ui.hit_limit("TurnFailed: guest: left the moot")
+
+
+@pytest.mark.parametrize(
+    ("said", "now", "reset"),
+    [
+        ("resets 11:20pm (Asia/Bangkok)", "2026-12-18T19:00", "2026-12-18T23:20"),
+        ("resets 4:40am (Asia/Bangkok)", "2026-12-18T23:50", "2026-12-19T04:40"),
+        ("resets 7am (Asia/Bangkok)", "2026-12-18T06:00", "2026-12-18T07:00"),
+        ("resets 12pm (Asia/Bangkok)", "2026-12-18T06:00", "2026-12-18T12:00"),
+        ("resets 12:30am (Asia/Bangkok)", "2026-12-18T06:00", "2026-12-19T00:30"),
+        ("resets Dec 25, 7am (Asia/Bangkok)", "2026-12-18T06:00", "2026-12-25T07:00"),
+        ("resets Dec 25 at 7am (Asia/Bangkok)", "2026-12-18T06:00", "2026-12-25T07:00"),
+        ("resets Jan 2, 7am (Asia/Bangkok)", "2026-12-30T06:00", "2027-01-02T07:00"),
+        ("resets Fri 7am (Asia/Bangkok)", "2026-12-21T06:00", "2026-12-25T07:00"),
+        # Just past, as when the limit was told a moment before it reset: now, not tomorrow.
+        ("resets 11:20pm (Asia/Bangkok)", "2026-12-18T23:21", "2026-12-18T23:20"),
+    ],
+)
+def test_the_reset_time_is_read_from_the_limit(said: str, now: str, reset: str) -> None:
+    assert ui.reset_of(f"You've hit your 5-hour limit · {said}", _at(now)) == _at(reset)
+
+
+def test_a_reset_with_no_zone_is_this_machines_time() -> None:
+    now = datetime(2026, 12, 18, 9, 0).astimezone()
+    said = "You've hit your limit · resets 11:20pm"
+    assert ui.reset_of(said, now) == now.replace(hour=23, minute=20)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "You've hit your 5-hour limit · out of usage credits",
+        "You've hit your 5-hour limit · resets soon",
+        "You've hit your 5-hour limit · resets 13pm (Asia/Bangkok)",
+        "You've hit your 5-hour limit · resets 11:75pm (Asia/Bangkok)",
+        "You've hit your weekly limit · resets Feb 30, 7am (Asia/Bangkok)",
+    ],
+)
+def test_a_limit_with_no_reset_time_that_can_be_read_gives_none(said: str) -> None:
+    assert ui.reset_of(said, _at("2026-12-18T09:00")) is None
+
+
+def test_an_unknown_zone_is_read_as_this_machines() -> None:
+    now = datetime(2026, 12, 18, 9, 0).astimezone()
+    said = "You've hit your limit · resets 11:20pm (Nowhere/Atlantis)"
+    assert ui.reset_of(said, now) == now.replace(hour=23, minute=20)
+
+
+class _Limited:
+    """A backend that hits the usage limit `times` times, then speaks."""
+
+    name = "limited"
+
+    def __init__(self, times: int, said: str) -> None:
+        self.times = times
+        self.said = said
+        self.tries = 0
+
+    def run(self, spec: Any, messages: Any, tools: Any) -> agent_commons.Turn:
+        del spec, messages, tools
+        self.tries += 1
+        if self.tries <= self.times:
+            raise TurnFailed(f"the pod failed: {self.said}")
+        return agent_commons.Turn(text="Back again.")
+
+
+@pytest.fixture
+def limited(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, _Limited]:
+    """A moot of one agent whose backend is `_Limited`, hitting a limit with no reset time once."""
+    _write(tmp_path / "pod.yaml", "name: pod\nbackend: scripted\ninstructions: Think.\n")
+    moot_file = _write(
+        tmp_path / "moot.yaml",
+        "name: limited\nopening: What next?\npace: 0\nstop: {turns: 1}\non_error: continue\n"
+        "participants:\n  - agent: pod.yaml\n",
+    )
+    backend = _Limited(1, "You've hit your 5-hour limit · out of usage credits")
+    load = agent_commons.load
+
+    def loaded(path: Path) -> Any:
+        agent = load(path)
+        return agent_commons.agent_from(agent.spec, using=backend)
+
+    monkeypatch.setattr(ui, "load_agent", loaded)
+    monkeypatch.setattr(ui, "RETRY_EVERY", 0.2)
+    return moot_file, backend
+
+
+def _limited(events: list[Event]) -> list[Event]:
+    return [e for e in events if e["kind"] == "limited"]
+
+
+def test_waiting_out_is_off_until_the_box_is_ticked(
+    bench: ui.Bench, limited: tuple[Path, _Limited]
+) -> None:
+    moot_file, backend = limited
+    assert not bench.waiting_out_limits
+    bench.start(str(moot_file))
+    events = _until(bench, _over)
+    (turn,) = _turns(events)
+    assert not turn["ok"]
+    assert "hit your 5-hour limit" in turn["error"]
+    assert backend.tries == 1
+    assert _limited(events) == []
+
+
+def test_a_limit_with_no_reset_time_is_tried_again_after_the_wait(
+    bench: ui.Bench, limited: tuple[Path, _Limited]
+) -> None:
+    moot_file, backend = limited
+    bench.wait_out_limits(on=True)
+    bench.start(str(moot_file))
+    events = _until(bench, _over)
+    (turn,) = _turns(events)
+    assert turn["ok"]
+    assert turn["text"] == "Back again."
+    assert backend.tries == 2
+    (waited,) = _limited(events)
+    assert waited["name"] == "pod"
+    assert waited["reset"] is False
+    assert "hit your 5-hour limit" in waited["error"]
+    assert datetime.fromisoformat(waited["until"]).tzinfo is not None
+    assert _kinds(events).count("speaking") == 2  # said again when the turn is tried again
+
+
+def test_a_limit_hit_again_is_waited_out_again(
+    bench: ui.Bench, limited: tuple[Path, _Limited]
+) -> None:
+    moot_file, backend = limited
+    backend.times = 3
+    bench.wait_out_limits(on=True)
+    bench.start(str(moot_file))
+    events = _until(bench, _over)
+    assert _turns(events)[0]["ok"]
+    assert backend.tries == 4
+    assert len(_limited(events)) == 3
+
+
+def test_a_limit_is_tried_again_after_its_reset_time(
+    bench: ui.Bench, limited: tuple[Path, _Limited], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    moot_file, backend = limited
+    now = datetime.now(BANGKOK)
+    clock = now.strftime("%I:%M%p").lstrip("0").lower()  # this minute: just past, tried at once
+    backend.said = LIMIT.format(at=clock)
+    monkeypatch.setattr(ui, "RETRY_EVERY", 60)  # were the reset not read, the test would time out
+    monkeypatch.setattr(ui, "RESET_MARGIN", 0)
+    bench.wait_out_limits(on=True)
+    bench.start(str(moot_file))
+    events = _until(bench, _over)
+    assert _turns(events)[0]["ok"]
+    (waited,) = _limited(events)
+    assert waited["reset"] is True
+    assert datetime.fromisoformat(waited["until"]) == now.replace(second=0, microsecond=0)
+
+
+def test_other_failures_are_not_waited_out(bench: ui.Bench, limited: tuple[Path, _Limited]) -> None:
+    moot_file, backend = limited
+    backend.said = "the pod timed out after 600 seconds"
+    bench.wait_out_limits(on=True)
+    bench.start(str(moot_file))
+    events = _until(bench, _over)
+    assert not _turns(events)[0]["ok"]
+    assert backend.tries == 1
+    assert _limited(events) == []
+
+
+def test_stopping_during_the_wait_keeps_the_turn_for_later(
+    bench: ui.Bench, limited: tuple[Path, _Limited], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    moot_file, backend = limited
+    monkeypatch.setattr(ui, "RETRY_EVERY", 60)
+    bench.wait_out_limits(on=True)
+    bench.start(str(moot_file))
+    _until(bench, lambda events: bool(_limited(events)))
+    bench.stop()
+    events = _until(bench, _over)
+    assert events[-1]["kind"] == "stopped"
+    assert _turns(events) == []
+    assert backend.tries == 1
+    assert (
+        not (moot_file.parent / "limited.jsonl").exists()
+        or not (moot_file.parent / "limited.jsonl").read_text(encoding="utf-8").strip()
+    )
+
+
+def test_unticking_the_box_during_the_wait_fails_the_turn(
+    bench: ui.Bench, limited: tuple[Path, _Limited], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    moot_file, backend = limited
+    monkeypatch.setattr(ui, "RETRY_EVERY", 60)
+    bench.wait_out_limits(on=True)
+    bench.start(str(moot_file))
+    _until(bench, lambda events: bool(_limited(events)))
+    bench.wait_out_limits(on=False)
+    events = _until(bench, _over)
+    (turn,) = _turns(events)
+    assert not turn["ok"]
+    assert "hit your 5-hour limit" in turn["error"]
+    assert backend.tries == 1
+
+
+@pytest.mark.enable_socket
+def test_the_box_is_set_through_a_call(served: tuple[ui.Server, str], bench: ui.Bench) -> None:
+    server, token = served
+    headers = {"X-Entmoot-Token": token, "Host": f"127.0.0.1:{server.port}"}
+    ticked = []
+    for wait in (True, False):
+        assert _call(server, "POST", "/limits", {"wait": wait}, headers)[0] == 200
+        ticked.append(bench.waiting_out_limits)
+        assert _call(server, "GET", f"/limits?token={token}")[1] == json.dumps({"wait": wait})
+    assert ticked == [True, False]
+    assert [e for e in _events(bench) if e["kind"] == "limits"] == [
+        {"kind": "limits", "wait": True},
+        {"kind": "limits", "wait": False},
+    ]
+    status, body = _call(server, "POST", "/limits", {"wait": "yes"}, headers)
+    assert status == 400
+    assert "'wait'" in body
+    assert _call(server, "POST", "/limits", {"wait": True}, {"Host": headers["Host"]})[0] == 403

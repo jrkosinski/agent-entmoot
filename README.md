@@ -202,6 +202,14 @@ box. At the terminal the wait counts to the first line; at the page it counts to
 belongs to the moot and waits out a Stop, for as long as the bench is running. Leave does what
 Ctrl-D does: that turn fails, and so does every later one of theirs in the run.
 
+The Wait Out Usage Limits box, off until it's ticked, keeps a moot going through Claude's usage
+limit. An agent's turn that fails on the limit isn't written: the bench waits until the reset time
+the limit gives, and a minute more, or an hour when it gives none, and takes the same turn again.
+The page says whose turn is waiting and until when. Stop ends the wait, and the turn is theirs
+again when the moot goes on; unticking the box ends it too, and the turn fails as it would have.
+The bench holds the box, so every page open on it shows the same, and it's off again when the bench
+starts. `run` at the terminal doesn't wait.
+
 The server listens on 127.0.0.1 only, and every call needs the token in the address the command
 prints, and a Host of 127.0.0.1 or localhost: a page from anywhere else could otherwise start a
 moot and spend its participants' usage. It runs one moot at a time. Stop takes effect once the turn

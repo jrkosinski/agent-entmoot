@@ -75,6 +75,7 @@
   <label>Pace <input type="number" id="pace" min="0" step="any" placeholder="moot's"></label>
   <button id="start" class="primary">Start</button>
   <button id="stop" disabled>Stop</button>
+  <label title="An agent's turn that fails on Claude's usage limit is tried again after the reset, or every hour when the limit gives no time"><input type="checkbox" id="limits"> Wait out usage limits</label>
   <button id="theme"></button>
   <div id="status"></div>
 </header>
@@ -145,6 +146,25 @@ $("start").onclick = () => {
   call("/start", {path, turns: numberOf("turns"), pace: numberOf("pace")});
 };
 $("stop").onclick = () => call("/stop");
+
+// The box for usage limits: the bench holds it, and tells every page when it changes.
+$("limits").onchange = () => call("/limits", {wait: $("limits").checked});
+
+async function readLimits() {
+  const response = await fetch(`/limits?token=${encodeURIComponent(token)}`).catch(() => null);
+  if (response && response.ok) $("limits").checked = (await response.json()).wait;
+}
+
+function limited(event) {
+  const until = new Date(event.until);
+  const today = until.toDateString() === new Date().toDateString();
+  const at = until.toLocaleString([], today
+    ? {hour: "numeric", minute: "2-digit"}
+    : {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
+  $("speaking").textContent = event.reset
+    ? `${event.name} hit the usage limit. Its turn is tried again at ${at}, after the reset.`
+    : `${event.name} hit the usage limit, which gave no reset time. Its turn is tried again at ${at}.`;
+}
 
 function clear() {
   $("turns-list").replaceChildren();
@@ -355,6 +375,8 @@ function handle(event) {
       break;
     case "speaking": $("speaking").textContent = `${event.name} is taking its turn…`; break;
     case "turn": $("speaking").textContent = ""; addTurn(event.record); break;
+    case "limited": limited(event); break;
+    case "limits": $("limits").checked = event.wait; break;
     case "asking": asked(event); break;
     case "answered": answered(event); break;
     case "queued": queued(event); break;
@@ -378,7 +400,7 @@ function listen() {
 }
 
 if (!token) status("Open the address the command printed: it has the token.", true);
-else listen();
+else { listen(); readLimits(); }
 </script>
 </body>
 </html>

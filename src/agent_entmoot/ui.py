@@ -8,6 +8,11 @@ and their `options.wait` is how long they have to send, shown as a countdown. A 
 time passes, and the page keeps what was typed. Leave does what Ctrl-D does at the
 terminal: that turn fails, and so does every later one of theirs in the run.
 
+With the page's Wait Out Usage Limits box ticked, an agent's turn that fails on Claude's usage limit
+isn't written. The bench waits until the reset time the limit gives, or an hour when it gives none,
+and tries the same turn again. Stop ends the wait, and the turn is theirs again when the moot goes
+on; unticking the box ends it too, and the turn fails as it would have.
+
 The server listens on 127.0.0.1 only. Every call needs the token printed when it starts, and a Host
 of 127.0.0.1 or localhost, since a page from anywhere else could otherwise start a moot and spend
 its participants' usage. It runs one moot at a time; Stop takes effect once the turn in progress is
@@ -20,6 +25,7 @@ from __future__ import annotations
 import contextlib
 import hmac
 import json
+import re
 import secrets
 import sys
 import threading
@@ -27,11 +33,13 @@ import time
 import webbrowser
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from agent_commons import Agent, AgentSpec, Capability, Message, SpecError, Turn, agent_from
 from agent_commons import load as load_agent
@@ -51,6 +59,77 @@ PERSON_OPTIONS = frozenset({"show", "wait"})
 MAX_WAIT = 86_400  # seconds, as the terminal's: a day
 KEEP_ALIVE = 15  # seconds between the event stream's comments when nothing happens
 TOKEN_HEADER = "X-Entmoot-Token"
+RETRY_EVERY = 3600  # seconds between tries at a usage limit that gives no reset time
+RESET_MARGIN = 60  # seconds after a limit's reset time before its turn is tried again
+JUST_PAST = timedelta(minutes=15)  # a reset this recent is read as now, the limit told late
+LONGEST_NAP = 60  # seconds: a wait is checked against the clock this often, to outlast a suspend
+
+_LIMIT = re.compile(r"hit your [\w -]*limit|out of usage credits|usage limit", re.IGNORECASE)
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+_RESET = re.compile(
+    r"resets\s+(?:at\s+)?"
+    r"(?:(?P<weekday>mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+)?"
+    r"(?:(?P<month>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(?P<day>\d{1,2}),?"
+    r"\s+(?:at\s+)?)?"
+    r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<half>am|pm)\b"
+    r"(?:\s*\((?P<zone>[^)]+)\))?",
+    re.IGNORECASE,
+)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def hit_limit(said: str) -> bool:
+    """Whether a turn's failure is Claude's usage limit, by the words Claude Code uses for it."""
+    return _LIMIT.search(said) is not None
+
+
+def reset_of(said: str, now: datetime) -> datetime | None:
+    """When the usage limit told in `said` resets, read from it; None when it doesn't say.
+
+    Claude Code tells it as `resets 11:20pm (Asia/Bangkok)`, with a date or a weekday before the
+    time when it's further off. The zone is the one named, else this machine's. A time with no date
+    is the next one after `now`, unless it's just past: the limit was told a moment before it reset.
+    """
+    found = _RESET.search(said)
+    if found is None:
+        return None
+    hour, minute = int(found["hour"]), int(found["minute"] or 0)
+    if not 1 <= hour <= 12 or minute > 59:
+        return None
+    hour = hour % 12 + (12 if found["half"].lower() == "pm" else 0)
+    zone = now.astimezone().tzinfo
+    if found["zone"]:
+        with contextlib.suppress(ZoneInfoNotFoundError, ValueError):
+            zone = ZoneInfo(found["zone"].strip())
+    here = now.astimezone(zone)
+    try:
+        if found["month"]:
+            month = _MONTHS.index(found["month"].lower()) + 1
+            when = here.replace(
+                month=month,
+                day=int(found["day"]),
+                hour=hour,
+                minute=minute,
+                second=0,
+                microsecond=0,
+            )
+            if when <= here - JUST_PAST:
+                when = when.replace(year=when.year + 1)
+            return when
+    except ValueError:  # a day the month hasn't got
+        return None
+    when = here.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if when <= here - JUST_PAST:
+        when += timedelta(days=1)
+    if found["weekday"]:
+        weekday = _DAYS.index(found["weekday"].lower())
+        while when.weekday() != weekday:
+            when += timedelta(days=1)
+    return when
 
 
 def _wait_of(spec: AgentSpec) -> int | float | None:
@@ -121,9 +200,18 @@ class _Announced:
     def run(
         self, spec: AgentSpec, messages: Sequence[Message], tools: Sequence[Capability]
     ) -> Turn:
-        """Say whose turn it is, and take it, unless the moot is being stopped."""
-        self._bench._speaking(spec.name)
-        return self._inner.run(spec, messages, tools)
+        """Say whose turn it is, and take it, unless the moot is being stopped.
+
+        A turn that fails on the usage limit is taken again once the limit is waited out, when the
+        page's box says to.
+        """
+        while True:
+            self._bench._speaking(spec.name)
+            try:
+                return self._inner.run(spec, messages, tools)
+            except Exception as error:  # the backend's failure: the turn's, unless waited out
+                if not self._bench._waited_out(spec.name, str(error)):
+                    raise
 
 
 @dataclass
@@ -155,6 +243,7 @@ class Bench:
         self._shown = ""  # the moot on the page, by its file
         self._people: set[str] = set()  # who has a seat at the page in it
         self._queued: dict[tuple[str, str], list[str]] = {}  # by moot and person: kept across runs
+        self._waiting_out = False  # whether a usage limit is waited out: the page's box
 
     @property
     def generation(self) -> int:
@@ -167,6 +256,12 @@ class Bench:
         """Whether a moot is running: from its start to the event that closes it."""
         with self._changed:
             return self._running
+
+    @property
+    def waiting_out_limits(self) -> bool:
+        """Whether an agent's turn that fails on the usage limit is waited out and taken again."""
+        with self._changed:
+            return self._waiting_out
 
     def join(self, timeout: float | None = None) -> None:
         """Wait for the moot's thread to end."""
@@ -394,6 +489,53 @@ class Bench:
                 self._changed.wait(left)
         self._check_stopping()
 
+    def wait_out_limits(self, *, on: bool) -> None:
+        """Tick or untick the box: at once, a wait in progress included, and every page told."""
+        with self._changed:
+            self._waiting_out = on
+            self._emit({"kind": "limits", "wait": on})
+
+    def _waited_out(self, name: str, said: str) -> bool:
+        """Wait out the usage limit `said` tells, if it is one and the box is ticked; True if done.
+
+        The wait is until the limit's reset time and a margin, or `RETRY_EVERY` when it gives none,
+        read against the clock: a machine that sleeps through it tries the turn again on waking.
+        Stop ends it with `StopRequested`; unticking the box, with False.
+        """
+        if not hit_limit(said):
+            return False
+        with self._changed:
+            if not self._ticked():
+                return False
+            now = _now()
+            reset = reset_of(said, now)
+            if reset is None:
+                until = now + timedelta(seconds=RETRY_EVERY)
+            else:
+                until = reset + timedelta(seconds=RESET_MARGIN)
+            self._emit(
+                {
+                    "kind": "limited",
+                    "name": name,
+                    "until": until.isoformat(timespec="seconds"),
+                    "reset": reset is not None,
+                    "error": said,
+                }
+            )
+            while (left := (until - _now()).total_seconds()) > 0:
+                if self._stopping_now():
+                    raise StopRequested
+                if not self._ticked():
+                    return False
+                self._changed.wait(min(left, LONGEST_NAP))
+            if self._stopping_now():
+                raise StopRequested
+            return self._ticked()
+
+    def _ticked(self) -> bool:
+        """Whether the box for usage limits is ticked; the caller holds the condition."""
+        return self._waiting_out
+
     def stop(self) -> str | None:
         """Stop the moot once the turn in progress is written, or at once if a person is asked."""
         with self._changed:
@@ -544,7 +686,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(status, json.dumps(data).encode(), "application/json")
 
     def do_GET(self) -> None:
-        """The page, and the stream of events it reads."""
+        """The page, the stream of events it reads, and whether the usage-limit box is ticked."""
         url = urlsplit(self.path)
         token = parse_qs(url.query).get("token", [None])[0]
         if not self._allowed(token):
@@ -554,6 +696,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(200, page, "text/html; charset=utf-8")
         elif url.path == "/events":
             self._stream()
+        elif url.path == "/limits":
+            self._json(200, {"wait": self.server.bench.waiting_out_limits})
         else:
             self._json(404, {"error": "no such page"})
 
@@ -581,7 +725,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
     def do_POST(self) -> None:
-        """Load, start, stop, send and leave."""
+        """Load, start, stop, send, leave, and the box for usage limits."""
         if not self._allowed(self.headers.get(TOKEN_HEADER)):
             self._json(403, {"error": "not allowed"})
             return
@@ -608,6 +752,11 @@ class _Handler(BaseHTTPRequestHandler):
                 )
             elif path == "/leave":
                 refusal = bench.leave(_field(body, "name", str, needed=True))
+            elif path == "/limits":
+                if not isinstance(body.get("wait"), bool):
+                    raise _RefusedError("'wait' is missing or the wrong kind")
+                bench.wait_out_limits(on=body["wait"])
+                refusal = None
             else:
                 self._json(404, {"error": "no such call"})
                 return
