@@ -14,6 +14,9 @@ its GitHub release notes.
   at any time, what they send between their turns is posted as one message at the next, and
   `options.wait` is a countdown to Send when they're asked. The page is light or dark as the system
   is, or as its button is set
+- The bench's Wait Out Usage Limits box: an agent's turn that fails on Claude's usage limit is
+  taken again after the reset time the limit gives, or every hour when it gives none or the time
+  has passed, and the failure isn't written
 - `StopRequested`, raised by a participant's backend, `watch` or `sleep`, stops a moot between turns
   or in one, `stopped_by: request`, with its spans closed as no error
 - A moot goes on from its transcript: run it again and it picks up after the last turn written,

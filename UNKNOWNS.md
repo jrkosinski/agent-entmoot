@@ -3,6 +3,18 @@
 What building this uncovered and didn't settle, by date. An entry leaves once a decision record or
 a change answers it.
 
+## 2026-12-21
+
+- **The limit is known by its words.** A turn is waited out when its failure reads as Claude Code
+  tells the usage limit ("You've hit your 5-hour limit · resets 11:20pm (Asia/Bangkok)"), and the
+  reset time is read from the same words. A change to that wording turns the wait off, or makes it
+  hourly, with no word about it. A weekly limit's wording hasn't been seen: a date or a weekday
+  before the time is read, on a guess at its shape
+- **A limit that comes back as an answer.** A pod whose own source hits the limit can still answer,
+  saying the source didn't; that turn is written, and nothing is waited out
+- **The wait, live.** Driven in headless Chrome on a stand-in backend that hit the limit once. A
+  real moot hasn't yet been taken through a real reset
+
 ## 2026-12-19
 
 - **The page isn't in CI.** The tests drive the bench through its calls and its event stream. The
