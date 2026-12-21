@@ -204,8 +204,9 @@ Ctrl-D does: that turn fails, and so does every later one of theirs in the run.
 
 The Wait Out Usage Limits box, off until it's ticked, keeps a moot going through Claude's usage
 limit. An agent's turn that fails on the limit isn't written: the bench waits until the reset time
-the limit gives, and a minute more, or an hour when it gives none, and takes the same turn again.
-The page says whose turn is waiting and until when. Stop ends the wait, and the turn is theirs
+the limit gives, and a minute more, or an hour when it gives none or the time has passed, and takes
+the same turn again. The page says whose turn is waiting and until when. The turn is dated when it
+began, as a person's is, and each wait is an event on its span. Stop ends the wait, and the turn is theirs
 again when the moot goes on; unticking the box ends it too, and the turn fails as it would have.
 The bench holds the box, so every page open on it shows the same, and it's off again when the bench
 starts. `run` at the terminal doesn't wait.

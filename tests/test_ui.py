@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import time
 from collections.abc import Callable, Iterator
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -14,6 +15,9 @@ from zoneinfo import ZoneInfo
 import agent_commons
 import pytest
 from agent_commons.registry import TurnFailed
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from agent_entmoot import moot, ui
 from agent_entmoot.cli import main
@@ -748,13 +752,15 @@ def test_a_usage_limit_is_told_from_other_failures() -> None:
         ("resets 4:40am (Asia/Bangkok)", "2026-12-18T23:50", "2026-12-19T04:40"),
         ("resets 7am (Asia/Bangkok)", "2026-12-18T06:00", "2026-12-18T07:00"),
         ("resets 12pm (Asia/Bangkok)", "2026-12-18T06:00", "2026-12-18T12:00"),
-        ("resets 12:30am (Asia/Bangkok)", "2026-12-18T06:00", "2026-12-19T00:30"),
+        ("resets 12:30am (Asia/Bangkok)", "2026-12-18T14:00", "2026-12-19T00:30"),
         ("resets Dec 25, 7am (Asia/Bangkok)", "2026-12-18T06:00", "2026-12-25T07:00"),
         ("resets Dec 25 at 7am (Asia/Bangkok)", "2026-12-18T06:00", "2026-12-25T07:00"),
         ("resets Jan 2, 7am (Asia/Bangkok)", "2026-12-30T06:00", "2027-01-02T07:00"),
         ("resets Fri 7am (Asia/Bangkok)", "2026-12-21T06:00", "2026-12-25T07:00"),
-        # Just past, as when the limit was told a moment before it reset: now, not tomorrow.
+        # Past, a limit that outlived its time: that time, not tomorrow's, until half a day on.
         ("resets 11:20pm (Asia/Bangkok)", "2026-12-18T23:21", "2026-12-18T23:20"),
+        ("resets 4am (Asia/Bangkok)", "2026-12-18T09:00", "2026-12-18T04:00"),
+        ("resets 9am (Asia/Bangkok)", "2026-12-18T23:00", "2026-12-19T09:00"),
     ],
 )
 def test_the_reset_time_is_read_from_the_limit(said: str, now: str, reset: str) -> None:
@@ -880,9 +886,11 @@ def test_a_limit_is_tried_again_after_its_reset_time(
     bench: ui.Bench, limited: tuple[Path, _Limited], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     moot_file, backend = limited
-    now = datetime.now(BANGKOK)
-    clock = now.strftime("%I:%M%p").lstrip("0").lower()  # this minute: just past, tried at once
-    backend.said = LIMIT.format(at=clock)
+    real = datetime.now(BANGKOK)
+    reset = real.replace(second=0, microsecond=0) + timedelta(minutes=2)
+    ahead = reset - real - timedelta(seconds=0.3)  # the bench's clock, 0.3 seconds before the reset
+    monkeypatch.setattr(ui, "_now", lambda: datetime.now(BANGKOK) + ahead)
+    backend.said = LIMIT.format(at=reset.strftime("%I:%M%p").lstrip("0").lower())
     monkeypatch.setattr(ui, "RETRY_EVERY", 60)  # were the reset not read, the test would time out
     monkeypatch.setattr(ui, "RESET_MARGIN", 0)
     bench.wait_out_limits(on=True)
@@ -891,7 +899,45 @@ def test_a_limit_is_tried_again_after_its_reset_time(
     assert _turns(events)[0]["ok"]
     (waited,) = _limited(events)
     assert waited["reset"] is True
-    assert datetime.fromisoformat(waited["until"]) == now.replace(second=0, microsecond=0)
+    assert datetime.fromisoformat(waited["until"]) == reset
+
+
+def test_a_reset_time_already_past_is_tried_again_in_an_hour(
+    bench: ui.Bench, limited: tuple[Path, _Limited]
+) -> None:
+    moot_file, backend = limited
+    past = datetime.now(BANGKOK) - timedelta(minutes=5)
+    backend.said = LIMIT.format(at=past.strftime("%I:%M%p").lstrip("0").lower())
+    bench.wait_out_limits(on=True)
+    bench.start(str(moot_file))
+    started = datetime.now(UTC)
+    events = _until(bench, _over)
+    assert _turns(events)[0]["ok"]
+    (waited,) = _limited(events)
+    assert waited["reset"] is False  # the limit outlived its time: as if it gave none
+    shown = datetime.fromisoformat(waited["until"])  # to the second
+    assert shown >= started - timedelta(seconds=1)
+    assert backend.tries == 2
+
+
+def test_each_wait_is_an_event_on_the_turns_span(
+    bench: ui.Bench, limited: tuple[Path, _Limited], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    moot_file, _ = limited
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(ui, "exporting", lambda: contextlib.nullcontext(provider.get_tracer("t")))
+    bench.wait_out_limits(on=True)
+    bench.start(str(moot_file))
+    events = _until(bench, _over)
+    bench.join(5)
+    (turn,) = [s for s in exporter.get_finished_spans() if s.name == "turn 1"]
+    (waited,) = turn.events
+    assert waited.name == "agent_entmoot.usage_limit"
+    assert waited.attributes is not None
+    assert waited.attributes["agent_entmoot.retry_at"] == _limited(events)[0]["until"]
+    assert "hit your 5-hour limit" in str(waited.attributes["exception.message"])
 
 
 def test_other_failures_are_not_waited_out(bench: ui.Bench, limited: tuple[Path, _Limited]) -> None:

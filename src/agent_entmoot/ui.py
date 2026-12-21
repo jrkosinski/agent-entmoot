@@ -9,9 +9,9 @@ time passes, and the page keeps what was typed. Leave does what Ctrl-D does at t
 terminal: that turn fails, and so does every later one of theirs in the run.
 
 With the page's Wait Out Usage Limits box ticked, an agent's turn that fails on Claude's usage limit
-isn't written. The bench waits until the reset time the limit gives, or an hour when it gives none,
-and tries the same turn again. Stop ends the wait, and the turn is theirs again when the moot goes
-on; unticking the box ends it too, and the turn fails as it would have.
+isn't written. The bench waits until the reset time the limit gives, or an hour when it gives none
+or gives one already past, and tries the same turn again. Stop ends the wait, and the turn is theirs
+again when the moot goes on; unticking the box ends it too, and the turn fails as it would have.
 
 The server listens on 127.0.0.1 only. Every call needs the token printed when it starts, and a Host
 of 127.0.0.1 or localhost, since a page from anywhere else could otherwise start a moot and spend
@@ -45,6 +45,7 @@ from agent_commons import Agent, AgentSpec, Capability, Message, SpecError, Turn
 from agent_commons import load as load_agent
 from agent_commons.registry import Backend, TurnFailed
 from opentelemetry import context as otel_context
+from opentelemetry import trace
 
 from .cli import CANNOT_RUN, _going_on, _summary, _writable
 from .moot import Seat, StopRequested, check_seats, earlier_turns, run, seats_for
@@ -61,7 +62,7 @@ KEEP_ALIVE = 15  # seconds between the event stream's comments when nothing happ
 TOKEN_HEADER = "X-Entmoot-Token"
 RETRY_EVERY = 3600  # seconds between tries at a usage limit that gives no reset time
 RESET_MARGIN = 60  # seconds after a limit's reset time before its turn is tried again
-JUST_PAST = timedelta(minutes=15)  # a reset this recent is read as now, the limit told late
+JUST_PAST = timedelta(hours=12)  # a reset time this recent is read as past, not as the next one
 LONGEST_NAP = 60  # seconds: a wait is checked against the clock this often, to outlast a suspend
 
 _LIMIT = re.compile(r"hit your [\w -]*limit|out of usage credits|usage limit", re.IGNORECASE)
@@ -92,7 +93,8 @@ def reset_of(said: str, now: datetime) -> datetime | None:
 
     Claude Code tells it as `resets 11:20pm (Asia/Bangkok)`, with a date or a weekday before the
     time when it's further off. The zone is the one named, else this machine's. A time with no date
-    is the next one after `now`, unless it's just past: the limit was told a moment before it reset.
+    is the next one after `now`, unless it's past by less than `JUST_PAST`: then it's that one, a
+    limit that outlived the time it gave.
     """
     found = _RESET.search(said)
     if found is None:
@@ -498,9 +500,10 @@ class Bench:
     def _waited_out(self, name: str, said: str) -> bool:
         """Wait out the usage limit `said` tells, if it is one and the box is ticked; True if done.
 
-        The wait is until the limit's reset time and a margin, or `RETRY_EVERY` when it gives none,
-        read against the clock: a machine that sleeps through it tries the turn again on waking.
-        Stop ends it with `StopRequested`; unticking the box, with False.
+        The wait is until the limit's reset time and a margin, or `RETRY_EVERY` when it gives none
+        or gives one already past, read against the clock: a machine that sleeps through it tries
+        the turn again on waking. Each wait is an event on the turn's span, which is the current
+        one. Stop ends it with `StopRequested`; unticking the box, with False.
         """
         if not hit_limit(said):
             return False
@@ -509,15 +512,19 @@ class Bench:
                 return False
             now = _now()
             reset = reset_of(said, now)
-            if reset is None:
-                until = now + timedelta(seconds=RETRY_EVERY)
-            else:
-                until = reset + timedelta(seconds=RESET_MARGIN)
+            until = None if reset is None else reset + timedelta(seconds=RESET_MARGIN)
+            if until is None or until <= now:  # none given, or the limit outlived it
+                reset, until = None, now + timedelta(seconds=RETRY_EVERY)
+            shown = until.isoformat(timespec="seconds")
+            trace.get_current_span().add_event(
+                "agent_entmoot.usage_limit",
+                {"agent_entmoot.retry_at": shown, "exception.message": said},
+            )
             self._emit(
                 {
                     "kind": "limited",
                     "name": name,
-                    "until": until.isoformat(timespec="seconds"),
+                    "until": shown,
                     "reset": reset is not None,
                     "error": said,
                 }
