@@ -39,7 +39,7 @@ import sys
 import threading
 import time
 import webbrowser
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -55,6 +55,7 @@ from agent_commons.registry import Backend, TurnFailed
 from opentelemetry import context as otel_context
 from opentelemetry import trace
 
+from . import avatars
 from .cli import CANNOT_RUN, _going_on, _summary, _writable
 from .moot import Seat, StopRequested, check_seats, earlier_turns, run, seats_for
 from .open_order import Door
@@ -170,6 +171,11 @@ def _plain(record: Record) -> Event:
     data["actions"] = list(data["actions"])
     data["shared"] = list(data["shared"])
     return data
+
+
+def _avatars(names: Iterable[str]) -> dict[str, str]:
+    """Each name's avatar, as the page takes it."""
+    return {name: avatars.data_uri(name) for name in names}
 
 
 class _AtThePage:
@@ -360,6 +366,7 @@ class Bench:
             "order": spec.order,
             "president": spec.president,
             "scribe": spec.scribe,
+            "avatars": _avatars([spec.host, *(seat.name for seat in seats)]),
         }
 
     def _queue_event(self, name: str) -> Event:
@@ -386,11 +393,13 @@ class Bench:
         try:
             if path.endswith(".jsonl"):
                 beside = Path(path).resolve().parent / "shared"  # where a moot's is, unless told
+                turns = _read(Path(path))
                 event = {
                     "kind": "transcript",
                     "path": path,
-                    "turns": _read(Path(path)),
+                    "turns": turns,
                     "shared": str(beside) if beside.is_dir() else None,
+                    "avatars": _avatars(sorted({t["speaker"] for t in turns})),
                 }
             else:
                 spec = read_moot(path)
@@ -401,6 +410,7 @@ class Bench:
                 earlier = earlier_turns(spec, transcript)
                 if not _writable(transcript.path):
                     raise ValueError(f"{transcript.path} can't be written")
+                about["avatars"] |= _avatars(r.speaker for r in earlier)
                 event = {
                     "kind": "loaded",
                     **about,
@@ -507,7 +517,13 @@ class Bench:
                                 self._emit(self._queue_event(name))
 
             def resumed(earlier: Sequence[Record]) -> None:
-                self._emit({"kind": "earlier", "turns": [_plain(r) for r in earlier]})
+                self._emit(
+                    {
+                        "kind": "earlier",
+                        "turns": [_plain(r) for r in earlier],
+                        "avatars": _avatars(sorted({r.speaker for r in earlier})),
+                    }
+                )
 
             with exporting() as tracer:
                 outcome = run(

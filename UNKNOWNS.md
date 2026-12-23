@@ -5,6 +5,15 @@ a change answers it.
 
 ## 2026-12-23
 
+- **Agents only pulse slowly.** The fast pulse is for typing, and an agent's reply comes back whole:
+  the Claude Code backend doesn't stream it, and a pod's `ask` can't. Streaming replies is a Beads
+  item of its own
+- **The look is a first draft.** The default style is still to be settled. A name keeps its look
+  only while the parts stay the same: adding a hair color moves every name's pick. Two names can
+  come out alike
+- **A person's typing pulses only on their own page.** A second page open on the bench doesn't see
+  the box
+
 - **Two copies of a pod asked at once can fail.** In the first live open moot, three seats on the
   personal-context pod asked at once and one failed with "Error executing tool ask", and two seats
   asked at once outside a moot failed the same way. Every concurrent ask after that worked, six of

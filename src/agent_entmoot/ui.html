@@ -38,9 +38,24 @@
   #status { flex-basis: 100%; color: var(--muted); font-size: 13px; min-height: 1.5em; }
   #status.bad { color: var(--warn); }
   main { max-width: 880px; margin: 0 auto; padding: 16px 16px 280px; }
-  .who { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+  .who { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+  /* Avatars: drawn small by the bench, scaled up here without smoothing. */
+  .face { image-rendering: pixelated; border-radius: 8px; background: var(--line); flex: none; }
+  #roster { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .chip { display: flex; gap: 6px; align-items: center; font-size: 13px; padding: 3px 10px 3px 3px;
+          border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+  .chip .face { width: 40px; height: 40px; }
+  /* Slow while its agent is thinking; twice as fast while someone types. */
+  .chip.thinking .face { animation: pulse 1.6s ease-in-out infinite; }
+  .chip.typing .face { animation: pulse .8s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 var(--accent); }
+                     50% { transform: scale(1.12); box-shadow: 0 0 0 4px var(--accent); } }
+  @media (prefers-reduced-motion: reduce) {
+    .chip.thinking .face, .chip.typing .face { animation: none; box-shadow: 0 0 0 3px var(--accent); }
+  }
   .turn { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
-  .turn .head { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--muted); }
+  .turn .head { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+  .turn .head .face { width: 28px; height: 28px; }
   .turn .head b { color: var(--ink); font-size: 14px; }
   .turn .text { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
   .turn.person { background: var(--you); }
@@ -101,6 +116,7 @@
 </header>
 <main>
   <div id="who" class="who"></div>
+  <div id="roster"></div>
   <div id="turns-list"></div>
   <div id="speaking" class="note"></div>
 </main>
@@ -127,6 +143,9 @@ let ticking = null;
 let folder = null;         // the shared folder of the moot shown, if it has one
 let open = false;          // whether the moot shown is open: everyone replies at once
 let writing = {};          // in an open moot, name -> what that seat is doing
+let faces = {};            // name -> its avatar, as the bench drew it
+let chips = {};            // name -> its place in the row of seats
+let typed = {};            // a person's name -> the timer that ends their typing pulse
 
 function status(text, bad) {
   $("status").textContent = text || "";
@@ -156,7 +175,7 @@ function setRunning(on) {
   $("load").disabled = on;
   $("stop").disabled = !on;
   for (const seat of Object.values(seats)) seat.leave.disabled = !on;
-  if (!on) { $("speaking").textContent = ""; writing = {}; }
+  if (!on) { $("speaking").textContent = ""; writing = {}; stillAll(); }
 }
 
 function numberOf(id) {
@@ -199,8 +218,42 @@ function sharedFolder(path) {
   $("shared").title = folder ? `The files the seats keep together, in ${folder}` : "This moot has no shared folder";
 }
 
+// Avatars: a row of the seats, each pulsing while its agent thinks, faster while its person types.
+
+function face(name) {
+  if (!faces[name]) return null;
+  const img = el("img", "face");
+  img.src = faces[name];
+  img.alt = "";
+  return img;
+}
+
+function roster(names) {
+  chips = {};
+  $("roster").replaceChildren();
+  for (const name of names) {
+    const chip = el("div", "chip");
+    const img = face(name);
+    if (img) chip.append(img);
+    chip.append(el("span", null, name));
+    chips[name] = chip;
+    $("roster").append(chip);
+  }
+}
+
+function pulse(name, how) {  // how: "thinking", "typing" or null for still
+  const chip = chips[name];
+  if (!chip) return;
+  chip.classList.toggle("thinking", how === "thinking");
+  chip.classList.toggle("typing", how === "typing");
+  chip.title = how ? `${name} is ${how}` : "";
+}
+
+function stillAll() { for (const name of Object.keys(chips)) pulse(name, null); }
+
 function clear() {
   $("turns-list").replaceChildren();
+  roster([]);
   $("who").textContent = "";
   $("speaking").textContent = "";
   writing = {};
@@ -218,8 +271,13 @@ function showWriting() {
 }
 
 function doing(event) {
-  if (event.what === "writing" || event.what === "looking again") writing[event.name] = event.what;
-  else delete writing[event.name];  // quiet, or dropped
+  if (event.what === "writing" || event.what === "looking again") {
+    writing[event.name] = event.what;
+    pulse(event.name, "thinking");
+  } else {
+    delete writing[event.name];  // quiet, or dropped
+    pulse(event.name, null);
+  }
   showWriting();
 }
 
@@ -233,6 +291,8 @@ function showOpening(about) {
   });
   const how = open ? " Open: everyone replies at once." : "";
   $("who").textContent = `${about.moot}: ${names.join(", ")}.${how} Transcript: ${about.transcript}`;
+  Object.assign(faces, about.avatars || {});
+  roster(about.participants.map((p) => p.name));
   addTurn({turn: 0, speaker: about.host, text: about.opening, ok: true});
   persons = new Set(about.participants.filter((p) => p.person).map((p) => p.name));
   buildSeats(about.participants.filter((p) => p.person));
@@ -242,6 +302,8 @@ function addTurn(record) {
   const card = el("div", "turn");
   if (persons.has(record.speaker)) card.classList.add("person");
   const head = el("div", "head");
+  const img = face(record.speaker);
+  if (img) head.append(img);
   head.append(el("span", null, `[${record.turn}]`), el("b", null, record.speaker));
   const meta = [];
   if (record.model) meta.push(record.model);
@@ -319,7 +381,12 @@ function buildSeats(people) {
     $("people").append(root);
     const seat = {root, box, send, leave, clock, queued, deadline: null, asked: false, answering: false, sent: Promise.resolve()};
     seats[person.name] = seat;
-    box.addEventListener("input", () => button(seat));
+    box.addEventListener("input", () => {
+      button(seat);
+      pulse(person.name, "typing");  // on this page only: other pages don't see the box
+      clearTimeout(typed[person.name]);
+      typed[person.name] = setTimeout(() => pulse(person.name, null), 1500);
+    });
     button(seat);
     box.addEventListener("keydown", (e) => {
       // Enter sends, Shift+Enter is a new line. An empty box passes only by the button, and an Enter
@@ -557,6 +624,8 @@ function handle(event) {
       break;
     case "transcript":
       sharedFolder(event.shared);
+      Object.assign(faces, event.avatars || {});
+      roster(Object.keys(event.avatars || {}));
       $("path").value = event.path;
       persons = new Set(); buildSeats([]);
       $("who").textContent = `Reading ${event.path}`;
@@ -566,17 +635,23 @@ function handle(event) {
     case "refused": status(event.error, true); setRunning(false); break;
     case "opened": setRunning(true); sharedFolder(event.shared); showOpening(event); status("Running."); break;
     case "earlier":
+      Object.assign(faces, event.avatars || {});
       for (const record of event.turns) addTurn(record);
       note(`Going on after turn ${event.turns[event.turns.length - 1].turn}.`);
       break;
-    case "speaking": $("speaking").textContent = `${event.name} is taking its turn…`; break;
+    case "speaking":
+      $("speaking").textContent = `${event.name} is taking its turn…`;
+      for (const [name, chip] of Object.entries(chips)) if (chip.classList.contains("thinking")) pulse(name, null);
+      pulse(event.name, "thinking");  // and a person typing meanwhile keeps their pulse
+      break;
     case "turn":
+      pulse(event.record.speaker, null);
       if (open) { delete writing[event.record.speaker]; showWriting(); }
       else $("speaking").textContent = "";
       addTurn(event.record);
       break;
     case "doing": doing(event); break;
-    case "limited": limited(event); break;
+    case "limited": pulse(event.name, null); limited(event); break;
     case "limits": $("limits").checked = event.wait; break;
     case "asking": asked(event); break;
     case "answered": answered(event); break;
