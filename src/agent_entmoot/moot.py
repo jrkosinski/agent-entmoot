@@ -6,18 +6,18 @@ import os
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from agent_commons import Agent, BackendUnavailable, Message, SpecError, agent_from
 from agent_commons import load as load_agent
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 
+from . import roles, tracing
 from . import shared as sharing
-from . import tracing
 from .spec import MootSpec, Participant
 from .transcript import FIELD_NAMES, Record, Transcript, kept
 
@@ -26,8 +26,12 @@ Sleeper = Callable[[float], None]
 Clock = Callable[[], datetime]
 Watcher = Callable[[Record], None]
 Recap = Callable[[Sequence[Record]], None]
+Doing = Callable[[str, str], None]
 
-StoppedBy = Literal["turns", "phrase", "error", "failures", "request"]
+StoppedBy = Literal["turns", "phrase", "error", "failures", "request", "time", "quiet"]
+
+if TYPE_CHECKING:
+    from .open_order import Door
 
 
 class StopRequested(BaseException):
@@ -90,6 +94,10 @@ def seats_for(spec: MootSpec, load: Loader = load_agent) -> tuple[Seat, ...]:
         raise ValueError(f"two participants share a name: {', '.join(doubled)}")
     if spec.host in names:
         raise ValueError(f"a participant has the host's name, {spec.host!r}")
+    for role in ("president", "scribe"):
+        named = getattr(spec, role)
+        if named is not None and named not in names:
+            raise ValueError(f"the {role}, {named!r}, isn't one of the participants")
     return seats
 
 
@@ -213,11 +221,17 @@ def ended(spec: MootSpec, earlier: Sequence[Record], most: int) -> StoppedBy | N
     if not earlier:
         return None
     last = earlier[-1]
-    if last.ok and spec.stop.phrase and spec.stop.phrase in last.text:
+    if last.ok and roles.closes(spec, last.speaker, last.text):
         return "phrase"
     if last.turn >= most:
         return "turns"
     return None
+
+
+def out_of_time(spec: MootSpec, began: datetime, now: datetime) -> bool:
+    """Whether a run that began at `began` has gone on as long as `stop.minutes` lets it."""
+    minutes = spec.stop.minutes
+    return minutes is not None and now - began >= timedelta(minutes=minutes)
 
 
 def _next_seat(spec: MootSpec, seats: Sequence[Seat], earlier: Sequence[Record]) -> int:
@@ -247,6 +261,8 @@ def run(
     turns: int | None = None,
     pace: float | None = None,
     tracer: trace.Tracer | None = None,
+    door: Door | None = None,
+    doing: Doing | None = None,
 ) -> Outcome:
     """Hold the moot: every participant in turn until the stop rule says so.
 
@@ -272,8 +288,23 @@ def run(
     and `pace` override the spec's. The moot is a span, and each turn a span inside it, made by
     `tracer` (the program's, by default): see `tracing`. `StopRequested`, raised by a participant's
     backend, `watch` or `sleep`, stops the moot there, `stopped_by: request`.
+
+    A president or scribe is told of its job at the start of each of its turns, and with a president
+    only its turn ends the moot at the phrase. With `stop.minutes`, no turn starts once the run has
+    gone on that long, `stopped_by: time`.
+
+    An open moot (`order: open`) is held by `open_order.converse`: every seat replies at once, a
+    person's message comes in through `door`, and `doing` is told what each seat is doing. A
+    person can take a seat in one only through a door.
     """
     seats = seats_for(spec, load)
+    if spec.order == "open" and door is None:  # before a terminal is asked for
+        people = [s.name for s in seats if s.agent.spec.backend == sharing.PERSON]
+        if people:
+            raise ValueError(
+                f"an open moot seats a person only at the bench: {', '.join(people)};"
+                " run it with agent-entmoot ui"
+            )
     check_seats(seats)
     earlier = earlier_turns(spec, transcript)
     transcript.ready()
@@ -288,6 +319,7 @@ def run(
     most = spec.stop.turns if turns is None else turns
     wait = spec.pace if pace is None else pace
     using = tracing.tracer() if tracer is None else tracer
+    began = now()
     messages: list[Message] = [Message(spec.host, spec.opening)]
     messages += [Message(r.speaker, r.text) for r in earlier if r.ok]
     failed_before = sum(1 for r in earlier if not r.ok)
@@ -310,7 +342,36 @@ def run(
         most = before  # no turns left to take
     moot = tracing.start(using, f"moot {spec.name}", attributes, links)
     with trace.use_span(moot, end_on_exit=True):
-        for turn in range(before + 1, most + 1):
+        if spec.order == "open" and done is None:
+            from .open_order import converse  # it builds on this module
+
+            held = converse(
+                spec,
+                transcript,
+                seats,
+                earlier,
+                most=most,
+                rest=wait,
+                now=now,
+                watch=watch,
+                door=door,
+                doing=doing,
+                using=using,
+                moot=moot,
+                last=last,
+                began=began,
+            )
+            taken, failed, stopped_by, unseated = (
+                held.turns,
+                held.failed,
+                held.stopped_by,
+                held.unseated,
+            )
+        rounds = range(before + 1, most + 1) if spec.order == "round-robin" else range(0)
+        for turn in rounds:
+            if out_of_time(spec, began, now()):
+                stopped_by = "time"
+                break
             seat = seated[position]
             at = now()
             said: tracing.TurnAttributes = {
@@ -320,6 +381,9 @@ def run(
             span = tracing.start(using, f"turn {turn}", said)
             with trace.use_span(span, end_on_exit=True):
                 agent, before_turn = seat.agent, {}
+                job = roles.note(spec, seat.name)
+                if job is not None:
+                    agent = sharing.briefed(agent, job)
                 if folder is not None:
                     before_turn = sharing.files_in(folder)
                     if folder.is_dir():  # one that isn't there yet is nothing to tell of
@@ -367,7 +431,7 @@ def run(
             else:
                 position += 1
             position %= len(seated)
-            if record.ok and spec.stop.phrase and spec.stop.phrase in record.text:
+            if record.ok and roles.closes(spec, seat.name, record.text):
                 stopped_by = "phrase"
                 break
             if turn < most:

@@ -125,6 +125,8 @@ let seats = {};            // name -> {root, box, send, leave, clock, queued, de
 let running = false;
 let ticking = null;
 let folder = null;         // the shared folder of the moot shown, if it has one
+let open = false;          // whether the moot shown is open: everyone replies at once
+let writing = {};          // in an open moot, name -> what that seat is doing
 
 function status(text, bad) {
   $("status").textContent = text || "";
@@ -154,7 +156,7 @@ function setRunning(on) {
   $("load").disabled = on;
   $("stop").disabled = !on;
   for (const seat of Object.values(seats)) seat.leave.disabled = !on;
-  if (!on) $("speaking").textContent = "";
+  if (!on) { $("speaking").textContent = ""; writing = {}; }
 }
 
 function numberOf(id) {
@@ -201,12 +203,36 @@ function clear() {
   $("turns-list").replaceChildren();
   $("who").textContent = "";
   $("speaking").textContent = "";
+  writing = {};
+}
+
+// Who's writing in an open moot, as one line: "ann and bob are writing; cy is looking again."
+function showWriting() {
+  const by = {};
+  for (const [name, what] of Object.entries(writing)) (by[what] = by[what] || []).push(name);
+  const said = Object.entries(by).map(([what, names]) => {
+    const who = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+    return `${who} ${names.length > 1 ? "are" : "is"} ${what}`;
+  });
+  $("speaking").textContent = said.length ? `${said.join("; ")}…` : "";
+}
+
+function doing(event) {
+  if (event.what === "writing" || event.what === "looking again") writing[event.name] = event.what;
+  else delete writing[event.name];  // quiet, or dropped
+  showWriting();
 }
 
 function showOpening(about) {
   $("path").value = about.path;
-  const names = about.participants.map((p) => p.person ? `${p.name} (you)` : p.name);
-  $("who").textContent = `${about.moot}: ${names.join(", ")}. Transcript: ${about.transcript}`;
+  open = about.order === "open";
+  const names = about.participants.map((p) => {
+    const roles = [p.person ? "you" : null, p.name === about.president ? "president" : null,
+                   p.name === about.scribe ? "scribe" : null].filter(Boolean);
+    return roles.length ? `${p.name} (${roles.join(", ")})` : p.name;
+  });
+  const how = open ? " Open: everyone replies at once." : "";
+  $("who").textContent = `${about.moot}: ${names.join(", ")}.${how} Transcript: ${about.transcript}`;
   addTurn({turn: 0, speaker: about.host, text: about.opening, ok: true});
   persons = new Set(about.participants.filter((p) => p.person).map((p) => p.name));
   buildSeats(about.participants.filter((p) => p.person));
@@ -275,11 +301,14 @@ function buildSeats(people) {
     const root = el("div", "seat");
     const row = el("div", "row");
     const clock = el("span", "clock");
-    row.append(el("b", null, person.name), el("span", null, person.wait ? `${person.wait}s to send on your turn` : "no time limit"), clock);
+    const limit = open ? "what you send goes in at once" : person.wait ? `${person.wait}s to send on your turn` : "no time limit";
+    row.append(el("b", null, person.name), el("span", null, limit), clock);
     const brief = el("div", "brief", `Your brief: ${person.brief}`);
     const queued = el("div", "queued");
     const box = el("textarea");
-    box.placeholder = "Enter sends, Shift+Enter starts a new line. Sent between your turns, it waits for your next one.";
+    box.placeholder = open
+      ? "Enter sends, Shift+Enter starts a new line. It goes in as soon as it's sent."
+      : "Enter sends, Shift+Enter starts a new line. Sent between your turns, it waits for your next one.";
     box.value = drafts[person.name] || "";
     const buttons = el("div", "buttons");
     const leave = el("button", null, "Leave");
@@ -334,7 +363,8 @@ function queued(event) {
   if (!seat) return;
   seat.queued.replaceChildren();
   if (event.texts.length) {
-    seat.queued.append(event.left ? "Kept for when the moot is run again:" : "Queued, to be posted as one message at your next turn:");
+    seat.queued.append(event.left ? "Kept for when the moot is run again:"
+      : open ? "Queued, to go in when the moot starts:" : "Queued, to be posted as one message at your next turn:");
     for (const text of event.texts) seat.queued.append(el("div", null, text));
     seat.queued.scrollTop = seat.queued.scrollHeight;
   }
@@ -540,13 +570,20 @@ function handle(event) {
       note(`Going on after turn ${event.turns[event.turns.length - 1].turn}.`);
       break;
     case "speaking": $("speaking").textContent = `${event.name} is taking its turn…`; break;
-    case "turn": $("speaking").textContent = ""; addTurn(event.record); break;
+    case "turn":
+      if (open) { delete writing[event.record.speaker]; showWriting(); }
+      else $("speaking").textContent = "";
+      addTurn(event.record);
+      break;
+    case "doing": doing(event); break;
     case "limited": limited(event); break;
     case "limits": $("limits").checked = event.wait; break;
     case "asking": asked(event); break;
     case "answered": answered(event); break;
     case "queued": queued(event); break;
-    case "stopping": status("Stopping once the turn in progress is written…"); break;
+    case "stopping":
+      status(event.open ? "Stopping once the replies in progress are done; they're dropped…" : "Stopping once the turn in progress is written…");
+      break;
     case "stopped":
       setRunning(false); note("Stopped. Start goes on from here.");
       for (const name of Object.keys(seats)) answered({name, how: "stopped"});

@@ -9,6 +9,14 @@ its GitHub release notes.
 
 ### Added
 
+- The open order: `order: open` has every seat reply at once, each reply going in as soon as it's
+  done. A seat replies again once someone else has posted, keeps quiet with `PASS`, and gets a
+  second look at a reply others crossed, to post, rewrite or drop. Each turn keeps how far its
+  writer had read. A person's message comes in from the bench as soon as it's sent, and the page
+  shows which seats are writing
+- The president and the scribe: `president` and `scribe` in the moot file name seats told of their
+  jobs each turn, in either order. With a president, only its turn ends the moot at the phrase
+- `stop.minutes`: a run stops once it has gone on this long, `stopped_by: time`
 - The shared folder: `shared` in the moot file names a folder the seats keep files in, `./shared`
   by default. Each agent is told where it is and what's in it at the start of its turn, a pod seat
   is given it to write in through `POD_WRITE_FOLDERS`, and each turn's record lists the files it

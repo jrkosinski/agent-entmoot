@@ -5,6 +5,24 @@ a change answers it.
 
 ## 2026-12-23
 
+- **Two copies of a pod asked at once can fail.** In the first live open moot, three seats on the
+  personal-context pod asked at once and one failed with "Error executing tool ask", and two seats
+  asked at once outside a moot failed the same way. Every concurrent ask after that worked, six of
+  six. It looks like a start-up race in context-pods. Under `on_error: continue` the seat tries again
+  after ten seconds at least
+- **Who changed a shared file isn't known in an open moot.** A turn says what changed since the turn
+  before. In the live run the scribe's names.md showed on the planner's and the critic's turns
+- **Replies in progress when the moot ends are dropped,** with their usage spent. With three or four
+  pods that can be several calls. Their changes to the shared folder are only an event on the
+  moot's span
+- **Second looks cost a call each.** A busy conversation can double a seat's calls. The limit on
+  looks keeps a reply from chasing the conversation forever, and the reply then goes in with
+  messages its writer never read
+- **Tried live, briefly.** Three pod seats on Haiku agreed a name in six turns and 29 seconds: the
+  president closed it, the scribe kept a table in names.md, and one turn was written having read
+  only to the turn three before it. A pod's cost line made a `PASS` count as a turn until quiet was
+  read past it
+
 - **Changes are seen, not told.** A turn's `shared` comes from looking at the folder before the turn
   and after it. A file a person or another program changes during the turn is put down to the turn,
   and a file written and put back as it was isn't seen at all

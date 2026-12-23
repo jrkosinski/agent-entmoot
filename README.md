@@ -29,7 +29,8 @@ agent-entmoot render examples/hello/hello.jsonl
 
 ## Status
 
-The moot spec, the round-robin scheduler, the transcript and its render work, with a command line.
+The moot spec, the scheduler (round-robin, or open with every seat replying at once), the transcript
+and its render work, with a command line.
 Participants run on any agent-commons backend: scripted, headless Claude Code (`claude`),
 pydantic-ai, a context pod (`pod`), or a person at the terminal (`human`). `agent-entmoot ui`
 serves the bench, a page for running moots and taking a person's seat. `examples/hello` runs
@@ -73,11 +74,14 @@ participants:
     name: bard                    # how the transcript names them; the agent's own name otherwise
     tools:                        # capabilities granted for this conversation
       - MCP: {command: pod-server, args: [../pods/shop-data], id: shop-data}
-order: round-robin                # the only order so far
-pace: 2                           # seconds between turns
+order: round-robin                # each in turn; or open: everyone replies at once
+pace: 2                           # seconds between turns; in an open moot, a seat's rest after it posts
+president: bard                   # a seat that keeps the conversation orderly
+scribe: greeter                   # a seat that keeps the record in the shared folder
 stop:
   turns: 9                        # at most
-  phrase: Goodbye                 # also once a turn contains this
+  phrase: Goodbye                 # also once a turn contains this (the president's, if there is one)
+  minutes: 90                     # also once a run has gone on this long
 on_error: continue                # skip a failed turn; stop, the default, ends the moot there
 failures_in_a_row: 3              # under continue, a participant failing this many running is out
 cut_actions_at: 4000              # characters kept of each text in an action's input and result
@@ -97,7 +101,7 @@ are the turn's actions, written with it, each piece of text in their input and r
 raises is written as a failed turn, and the moot stops or goes on as `on_error` says. Going on, a
 participant whose turns fail `failures_in_a_row` times running loses its seat: the turn that cost it
 says so in the transcript, and the others go on in the same order. The run ends at the turn limit,
-at the phrase, at a failure under `stop`, when no one is left, or on request: `StopRequested`, raised
+at the phrase, at its minutes, at a failure under `stop`, when no one is left, or on request: `StopRequested`, raised
 by a participant's backend, `watch` or `sleep`, stops it there. A turn it's raised in isn't written,
 and is the same speaker's when the moot goes on.
 
@@ -119,6 +123,46 @@ taken, its later lines indented and the terminal's control codes taken out, so n
 turn starts a line that looks like another turn's. A turn with nothing said is printed as a pass,
 or, when it took actions, as saying nothing after them. Ctrl-C stops the moot with a line naming
 the transcript.
+
+## The President and the Scribe
+
+Two seats can be given a job, in either order. The president keeps the conversation orderly: on its
+question, moving, and out of circles. With a president, only its turn ends the moot at the phrase,
+which keeps a seat that quotes the phrase from closing the conversation. The scribe keeps the record
+in the shared folder: what's decided, what's open, the lists and diagrams; the others can still
+write there. Each is told its job after its own instructions, at the start of each of its turns.
+Both are optional, a role must name one of the seats, and a scribe needs a shared folder.
+
+## The Open Order
+
+`order: open` drops the turns. Every seat replies to the opening at once, and each reply goes into
+the transcript as soon as it's done, numbered in the order they go in. A seat that has posted, or
+kept quiet, waits until someone else posts, then reads the whole conversation and replies again.
+A seat keeps quiet by replying `PASS` (in quotes or backticks, or with a bracketed line after it,
+as a pod adds with its cost, is fine). Quiet isn't written unless the shared folder has changed
+since the turn before: then it's a turn with no text and the changes. A waiting seat makes no call. Each seat is told the conversation is
+open, after its own instructions and its role.
+
+Replies cross. When a seat's reply is ready and someone else has posted since it last read, it gets
+a second look: what came in, and its reply, to post as it is, rewrite, or drop as said already.
+That's repeated while more comes in, up to a small limit, and then the reply goes in as it stands.
+Each turn keeps how far its writer had read, as `read`. A call in progress is never cut short.
+
+The pace is a seat's rest after it posts. A failed call is written as a failed turn, and the seat
+tries again after its rest, or ten seconds when that's longer, which gives a pod that's starting
+time to start; `on_error` and `failures_in_a_row` work as they do in turn. The run
+ends at the turn limit, the phrase, its minutes, a failure under `stop`, every seat lost, Stop, or
+quiet: with no person in the moot, a conversation in which every seat keeps quiet has nothing more
+coming. Once it's ending no call starts, and the replies in progress are waited for and dropped,
+as is a reply done after Stop or the time limit. A rest is cut short.
+
+With seats writing at once, who changed a file in the shared folder can't be told. In an open moot
+a turn's `shared` says what changed there since the turn before, and the briefing gives only the
+turn a file was last changed by. Changes no turn showed, a dropped reply's, are an event on the
+moot's span.
+
+Seats think at once, which uses a usage limit about as many times faster as there are seats. A
+person takes a seat in an open moot only at the bench: `run` refuses one.
 
 ## Going On From the Transcript
 
@@ -240,6 +284,12 @@ against its hash; offline, a file shows as text. What the Markdown makes is clea
 shown, diagrams are drawn in Mermaid's strict mode, and an image named from elsewhere isn't
 fetched, since agents wrote them. A diagram that can't be drawn shows its source, and the others
 in the file are still drawn.
+
+An open moot shows which seats are writing, or looking again at a reply others crossed. A person's
+message goes in as soon as it's sent, with no turn to wait for and no countdown; what they send
+before the moot starts goes in when it does. Stop takes effect once the replies in progress are
+done, and drops them; a message sent as it stops is kept for the next run, in the order it was
+sent. Leave stops the moot waiting on the person, and it can end quiet.
 
 The server listens on 127.0.0.1 only, and every call needs the token in the address the command
 prints, and a Host of 127.0.0.1 or localhost: a page from anywhere else could otherwise start a

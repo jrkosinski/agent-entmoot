@@ -8,6 +8,10 @@ and their `options.wait` is how long they have to send, shown as a countdown. A 
 time passes, and the page keeps what was typed. Leave does what Ctrl-D does at the
 terminal: that turn fails, and so does every later one of theirs in the run.
 
+In an open moot (`order: open`) there are no turns to wait for: what a person sends goes in as soon
+as it's sent, and the page shows which seats are writing. What they send before it starts goes in
+when it does. Stop takes effect once the replies in progress are done, and they're dropped.
+
 With the page's Wait Out Usage Limits box ticked, an agent's turn that fails on Claude's usage limit
 isn't written. The bench waits until the reset time the limit gives, or an hour when it gives none
 or gives one already past, and tries the same turn again. Stop ends the wait, and the turn is theirs
@@ -53,6 +57,7 @@ from opentelemetry import trace
 
 from .cli import CANNOT_RUN, _going_on, _summary, _writable
 from .moot import Seat, StopRequested, check_seats, earlier_turns, run, seats_for
+from .open_order import Door
 from .shared import files_in
 from .spec import MootSpec, read_moot
 from .tracing import exporting, started_in
@@ -254,6 +259,7 @@ class Bench:
         self._people: set[str] = set()  # who has a seat at the page in it
         self._queued: dict[tuple[str, str], list[str]] = {}  # by moot and person: kept across runs
         self._waiting_out = False  # whether a usage limit is waited out: the page's box
+        self._door: Door | None = None  # the running moot's, if it's open
 
     @property
     def generation(self) -> int:
@@ -351,6 +357,9 @@ class Bench:
             "participants": participants,
             "transcript": str(transcript.path),
             "shared": None if spec.shared is None else str(spec.shared),
+            "order": spec.order,
+            "president": spec.president,
+            "scribe": spec.scribe,
         }
 
     def _queue_event(self, name: str) -> Event:
@@ -461,6 +470,7 @@ class Bench:
             self._running = True
             self._stopping = False
             self._asked = None
+            self._door = None
             self._thread = threading.Thread(
                 target=self._hold, args=(path, turns, pace), name="moot", daemon=True
             )
@@ -472,9 +482,14 @@ class Bench:
         token = otel_context.attach(started_in())
         over: Event = {"kind": "failed", "error": "the moot's thread ended early"}
         agents: dict[Path, Agent] = {}  # as the run loaded them
+        door: Door | None = None
         try:
             spec = read_moot(path)
             transcript = Transcript(Path(path).parent / f"{spec.name}.jsonl")
+            if spec.order == "open":
+                door = Door()
+                with self._changed:
+                    self._door = door
 
             def load(agent: Path) -> Agent:
                 agents[agent] = self._load(agent)
@@ -484,6 +499,12 @@ class Bench:
                 seats = [Seat(p, agents[p.agent]) for p in spec.participants]
                 with self._changed:
                     self._show({"kind": "opened", **self._about(spec, path, transcript, seats)})
+                    if door is not None:  # what was sent before it started goes in now
+                        for name in sorted(self._people):
+                            queued = self._queued.pop((self._shown, name), None)
+                            if queued:
+                                door.send(name, "\n\n".join(queued))
+                                self._emit(self._queue_event(name))
 
             def resumed(earlier: Sequence[Record]) -> None:
                 self._emit({"kind": "earlier", "turns": [_plain(r) for r in earlier]})
@@ -500,6 +521,8 @@ class Bench:
                     turns=turns,
                     pace=pace,
                     tracer=tracer,
+                    door=door,
+                    doing=self._doing,
                 )
             if outcome.stopped_by == "request":
                 over = {"kind": "stopped", "transcript": str(transcript.path)}
@@ -513,6 +536,10 @@ class Bench:
             otel_context.detach(token)
             with self._changed:  # in one step: no call finds it running after its closing event
                 self._running = False
+                self._door = None
+                for name, text in door.left() if door is not None else ():
+                    self._queued.setdefault((self._shown, name), []).append(text)
+                    self._emit(self._queue_event(name))  # kept for the next run
                 self._gone.clear()  # every seat open again next time, as a resumed moot's are
                 self._emit(over)
 
@@ -527,7 +554,13 @@ class Bench:
 
     def _speaking(self, name: str) -> None:
         self._check_stopping()
-        self._emit({"kind": "speaking", "name": name})
+        with self._changed:
+            if self._door is None:  # an open moot's seats say what they're doing themselves
+                self._emit({"kind": "speaking", "name": name})
+
+    def _doing(self, name: str, what: str) -> None:
+        """What a seat of an open moot is doing: writing, looking again, quiet or dropped."""
+        self._emit({"kind": "doing", "name": name, "what": what})
 
     def _turned(self, record: Record) -> None:
         self._emit({"kind": "turn", "record": _plain(record)})
@@ -599,7 +632,9 @@ class Bench:
             if not self._running:
                 return "no moot is running"
             self._stopping = True
-            self._events.append({"kind": "stopping"})
+            if self._door is not None:
+                self._door.stop()
+            self._events.append({"kind": "stopping", "open": self._door is not None})
             self._changed.notify_all()
         return None
 
@@ -641,7 +676,8 @@ class Bench:
     def send(self, name: str, text: str) -> str | None:
         """Send the person's message: their turn if they're being asked, else queued for their next.
 
-        Blank, it passes their turn, and between turns it's refused.
+        Blank, it passes their turn, and between turns it's refused. In an open moot that's running
+        it goes in at once, and blank is refused.
         """
         lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
         said = "\n".join(line.rstrip() for line in lines).strip("\n")
@@ -651,7 +687,11 @@ class Bench:
             if name in self._gone:
                 return f"{name} left the moot; send when it's run again"
             asked = self._asked
-            if asked is not None and asked.name == name and asked.how is None:
+            if self._door is not None:
+                if not said:
+                    return "nothing to send"
+                self._door.send(name, said)
+            elif asked is not None and asked.name == name and asked.how is None:
                 asked.text = said
                 asked.how = "sent" if said else "passed"
                 self._changed.notify_all()
@@ -670,6 +710,8 @@ class Bench:
             if not self._running:
                 return "no moot is running"
             self._gone.add(name)
+            if self._door is not None:  # an open moot stops waiting on them
+                self._door.leave(name)
             if (self._shown, name) in self._queued:
                 self._emit(self._queue_event(name))  # kept for the next run, and said so
             asked = self._asked
