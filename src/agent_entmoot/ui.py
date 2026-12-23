@@ -40,7 +40,7 @@ import threading
 import time
 import webbrowser
 from collections.abc import Iterable, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
@@ -60,7 +60,7 @@ from .cli import CANNOT_RUN, _going_on, _summary, _writable
 from .moot import Seat, StopRequested, check_seats, earlier_turns, run, seats_for
 from .open_order import Door
 from .shared import files_in
-from .spec import MootSpec, read_moot
+from .spec import ORDERS, MootSpec, Order, read_moot
 from .tracing import exporting, started_in
 from .transcript import Record, Transcript
 
@@ -173,6 +173,16 @@ def _plain(record: Record) -> Event:
     return data
 
 
+def _order(text: str | None) -> Order | None:
+    """The order named, None for the moot file's; ValueError for one there isn't."""
+    for order in ORDERS:
+        if text == order:
+            return order
+    if text is not None:
+        raise ValueError("order is round-robin or open")
+    return None
+
+
 def _avatars(names: Iterable[object]) -> dict[str, str]:
     """Each name's avatar, as the page takes it. A speaker that isn't a name gets none."""
     return {name: avatars.data_uri(name) for name in names if isinstance(name, str)}
@@ -266,6 +276,9 @@ class Bench:
         self._queued: dict[tuple[str, str], list[str]] = {}  # by moot and person: kept across runs
         self._waiting_out = False  # whether a usage limit is waited out: the page's box
         self._door: Door | None = None  # the running moot's, if it's open
+        self._order: Order | None = None  # the running moot's order, and its file's
+        self._file_order: Order | None = None
+        self._switch_to: Order | None = None  # the order asked for, once the run in this one ends
 
     @property
     def generation(self) -> int:
@@ -468,8 +481,21 @@ class Bench:
 
     # Running
 
-    def start(self, path: str, turns: int | None = None, pace: float | None = None) -> str | None:
-        """Run the moot at `path` in a thread of its own, going on from its transcript."""
+    def start(
+        self,
+        path: str,
+        turns: int | None = None,
+        pace: float | None = None,
+        order: str | None = None,
+    ) -> str | None:
+        """Run the moot at `path` in a thread of its own, going on from its transcript.
+
+        `turns`, `pace` and `order` override the moot file's for this run; the file isn't changed.
+        """
+        try:
+            chosen = _order(order)
+        except ValueError as error:
+            return str(error)
         if turns is not None and turns < 1:
             return "turns is a whole number above zero"
         if pace is not None and not 0 <= pace <= threading.TIMEOUT_MAX:  # NaN fails it too
@@ -481,40 +507,42 @@ class Bench:
             self._stopping = False
             self._asked = None
             self._door = None
+            self._switch_to = None
             self._thread = threading.Thread(
-                target=self._hold, args=(path, turns, pace), name="moot", daemon=True
+                target=self._hold, args=(path, turns, pace, chosen), name="moot", daemon=True
             )
             self._afresh()
             self._thread.start()  # inside the lock: a second start can't come between
         return None
 
-    def _hold(self, path: str, turns: int | None, pace: float | None) -> None:
+    def _hold(self, path: str, turns: int | None, pace: float | None, order: Order | None) -> None:
+        """Run the moot, and run it again from its transcript in another order when switched."""
         token = otel_context.attach(started_in())
         over: Event = {"kind": "failed", "error": "the moot's thread ended early"}
         agents: dict[Path, Agent] = {}  # as the run loaded them
         door: Door | None = None
+        switched: Order | None = None  # the order just switched to, said once the page is drawn
         try:
             spec = read_moot(path)
+            held = replace(spec, order=order or spec.order)
             transcript = Transcript(Path(path).parent / f"{spec.name}.jsonl")
-            if spec.order == "open":
-                door = Door()
-                with self._changed:
-                    self._door = door
 
             def load(agent: Path) -> Agent:
                 agents[agent] = self._load(agent)
                 return agents[agent]
 
             def opened() -> None:
-                seats = [Seat(p, agents[p.agent]) for p in spec.participants]
+                seats = [Seat(p, agents[p.agent]) for p in held.participants]
                 with self._changed:
-                    self._show({"kind": "opened", **self._about(spec, path, transcript, seats)})
+                    self._show({"kind": "opened", **self._about(held, path, transcript, seats)})
                     if door is not None:  # what was sent before it started goes in now
                         for name in sorted(self._people):
                             queued = self._queued.pop((self._shown, name), None)
                             if queued:
                                 door.send(name, "\n\n".join(queued))
                                 self._emit(self._queue_event(name))
+                    if switched is not None and not any(True for _ in transcript):
+                        self._emit({"kind": "switched", "order": switched})
 
             def resumed(earlier: Sequence[Record]) -> None:
                 self._emit(
@@ -524,22 +552,44 @@ class Bench:
                         "avatars": _avatars(r.speaker for r in earlier),
                     }
                 )
+                if switched is not None:  # after the turns it was switched after
+                    self._emit({"kind": "switched", "order": switched})
 
-            with exporting() as tracer:
-                outcome = run(
-                    spec,
-                    transcript,
-                    load=load,
-                    sleep=self._sleep,
-                    watch=self._turned,
-                    opened=opened,
-                    resumed=resumed,
-                    turns=turns,
-                    pace=pace,
-                    tracer=tracer,
-                    door=door,
-                    doing=self._doing,
-                )
+            while True:
+                door = Door() if held.order == "open" else None
+                with self._changed:
+                    self._door = door
+                    self._order, self._file_order = held.order, spec.order
+                    if door is not None:
+                        for name in self._gone:  # whoever left the run stays gone after a switch
+                            door.leave(name)
+                        if self._stopping:  # Stop, while the run switched: this one stops at once
+                            door.stop()
+                with exporting() as tracer:
+                    outcome = run(
+                        held,
+                        transcript,
+                        load=load,
+                        sleep=self._sleep,
+                        watch=self._turned,
+                        opened=opened,
+                        resumed=resumed,
+                        turns=turns,
+                        pace=pace,
+                        tracer=tracer,
+                        door=door,
+                        doing=self._doing,
+                    )
+                with self._changed:
+                    to, self._switch_to = self._switch_to, None
+                    if to is None or outcome.stopped_by != "request":
+                        break  # stopped, or ended for its own reason first
+                    self._keep_left(door)
+                    self._door = None  # until the next run's: what's sent meanwhile is queued
+                    self._stopping = False
+                    self._asked = None
+                    self._afresh()  # the page is drawn again, as the new run goes on
+                held, switched = replace(spec, order=to), to
             if outcome.stopped_by == "request":
                 over = {"kind": "stopped", "transcript": str(transcript.path)}
             else:
@@ -553,11 +603,16 @@ class Bench:
             with self._changed:  # in one step: no call finds it running after its closing event
                 self._running = False
                 self._door = None
-                for name, text in door.left() if door is not None else ():
-                    self._queued.setdefault((self._shown, name), []).append(text)
-                    self._emit(self._queue_event(name))  # kept for the next run
+                self._order = self._file_order = self._switch_to = None
+                self._keep_left(door)
                 self._gone.clear()  # every seat open again next time, as a resumed moot's are
                 self._emit(over)
+
+    def _keep_left(self, door: Door | None) -> None:
+        """Keep for the next run what a person sent that didn't go in. The caller holds the lock."""
+        for name, text in door.left() if door is not None else ():
+            self._queued.setdefault((self._shown, name), []).append(text)
+            self._emit(self._queue_event(name))
 
     def _stopping_now(self) -> bool:
         """Whether Stop has been asked for; the caller holds the condition, or doesn't need to."""
@@ -647,10 +702,38 @@ class Bench:
         with self._changed:
             if not self._running:
                 return "no moot is running"
+            self._switch_to = None  # a switch asked for and not yet made is a Stop now
             self._stopping = True
             if self._door is not None:
                 self._door.stop()
             self._events.append({"kind": "stopping", "open": self._door is not None})
+            self._changed.notify_all()
+        return None
+
+    def switch(self, order: str | None) -> str | None:
+        """Go on in another order: None is the moot file's. The run ends, then goes on in it.
+
+        Round-robin ends as Stop ends it, once the turn in progress is written. Open ends once the
+        replies being written are posted, with no second look. The turns go on from the transcript.
+        """
+        try:
+            chosen = _order(order)
+        except ValueError as error:
+            return str(error)
+        with self._changed:
+            if not self._running:
+                return "no moot is running; an order for the next run goes with Start"
+            if self._stopping and self._switch_to is None:
+                return "the moot is stopping"
+            to = chosen or self._file_order
+            if to is None or (self._switch_to is None and to == self._order):
+                return None  # it's in that order already
+            self._switch_to = to
+            if self._door is not None:
+                self._door.finish()
+            else:
+                self._stopping = True
+            self._emit({"kind": "switching", "order": to, "open": self._door is not None})
             self._changed.notify_all()
         return None
 
@@ -854,7 +937,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
     def do_POST(self) -> None:
-        """Load, start, stop, send, leave, and the box for usage limits."""
+        """Load, start, stop, switch, send, leave, and the box for usage limits."""
         if not self._allowed(self.headers.get(TOKEN_HEADER)):
             self._json(403, {"error": "not allowed"})
             return
@@ -872,7 +955,10 @@ class _Handler(BaseHTTPRequestHandler):
                     _field(body, "path", str, needed=True),
                     _field(body, "turns", int, needed=False),
                     _field(body, "pace", (int, float), needed=False),
+                    _field(body, "order", str, needed=False),
                 )
+            elif path == "/switch":
+                refusal = bench.switch(_field(body, "order", str, needed=False))
             elif path == "/stop":
                 refusal = bench.stop()
             elif path == "/send":

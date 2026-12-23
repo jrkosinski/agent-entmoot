@@ -268,6 +268,107 @@ def test_a_run_can_take_fewer_turns_and_another_pace(bench: ui.Bench, hello_copy
     assert [t["turn"] for t in _turns(events)] == [1, 2]
 
 
+# The order, chosen at Start or switched during a run
+
+
+def _opened(events: list[Event]) -> list[Event]:
+    return [e for e in events if e["kind"] == "opened"]
+
+
+def test_start_takes_an_order_over_the_moot_files(bench: ui.Bench, with_you: Path) -> None:
+    written = with_you.read_text(encoding="utf-8")
+    assert bench.start(str(with_you), order="open") is None
+    (opened,) = _opened(_until(bench, lambda es: bool(_opened(es))))
+    assert opened["order"] == "open"
+    bench.stop()
+    _until(bench, _over)
+    assert with_you.read_text(encoding="utf-8") == written  # the run's, not the file's
+
+
+def test_start_refuses_an_order_it_does_not_know(bench: ui.Bench, with_you: Path) -> None:
+    assert bench.start(str(with_you), order="loud") == "order is round-robin or open"
+    assert not bench.running
+
+
+def test_switching_needs_a_moot_running_and_an_order(bench: ui.Bench, with_you: Path) -> None:
+    assert bench.switch("open") == "no moot is running; an order for the next run goes with Start"
+    bench.start(str(with_you), pace=30)
+    _until(bench, lambda es: len(_turns(es)) == 1)
+    assert bench.switch("loud") == "order is round-robin or open"
+    bench.stop()
+    _until(bench, _over)
+
+
+def test_switching_to_the_order_it_has_changes_nothing(bench: ui.Bench, with_you: Path) -> None:
+    bench.start(str(with_you), pace=30)
+    _until(bench, lambda es: len(_turns(es)) == 1)
+    assert bench.switch("round-robin") is None
+    assert bench.switch(None) is None  # the moot file's, which it has
+    assert "switching" not in _kinds(_events(bench))
+    bench.stop()
+    _until(bench, _over)
+
+
+def test_round_robin_switched_to_open_goes_on_from_the_transcript(
+    bench: ui.Bench, with_you: Path
+) -> None:
+    bench.start(str(with_you), pace=30)
+    _until(bench, lambda es: len(_turns(es)) == 1)
+    assert bench.switch("open") is None
+    events = _until(bench, lambda es: "switched" in _kinds(es))
+    assert {"kind": "switched", "order": "open"} in events
+    assert [e["order"] for e in _opened(events)] == ["open"]
+    switching = [e for e in _events(bench) if e["kind"] == "switching"]
+    assert switching == []  # the page was drawn afresh for the new run, then told
+    events = _until(bench, lambda es: len(_turns(es)) >= 2)
+    (earlier,) = [e for e in events if e["kind"] == "earlier"]
+    numbers = [t["turn"] for t in earlier["turns"] + _turns(events)]
+    assert numbers == list(range(1, len(numbers) + 1))  # numbered on from the transcript
+    assert numbers[0] == 1
+    bench.stop()
+    over = _until(bench, _over)
+    assert over[-1]["kind"] == "stopped"
+    assert [e["order"] for e in _opened(over)] == ["open"]
+
+
+def test_open_switched_to_round_robin_goes_on_in_turn(bench: ui.Bench, with_you: Path) -> None:
+    bench.start(str(with_you), order="open", turns=20, pace=30)
+    _until(bench, lambda es: len(_turns(es)) >= 1)
+    assert bench.switch("round-robin") is None
+    events = _until(bench, lambda es: "switched" in _kinds(es))
+    assert {"kind": "switched", "order": "round-robin"} in events
+    assert [e["order"] for e in _opened(events)] == ["round-robin"]
+    bench.stop()
+    assert _until(bench, _over)[-1]["kind"] == "stopped"
+
+
+def test_a_message_sent_while_open_finishes_goes_in_at_the_persons_turn(
+    bench: ui.Bench, with_you: Path
+) -> None:
+    bench.start(str(with_you), order="open", turns=20, pace=0.3)
+    _until(bench, lambda es: len(_turns(es)) >= 1)
+    assert bench.switch("round-robin") is None
+    assert bench.send("guest", "Hold on.") is None
+    events = _until(
+        bench, lambda es: any(t["speaker"] == "guest" and t["ok"] for t in _turns(es)), within=10
+    )
+    (said,) = [t["text"] for t in _turns(events) if t["speaker"] == "guest"]
+    assert said == "Hold on."
+    bench.stop()
+    _until(bench, _over)
+
+
+def test_stop_after_a_switch_is_asked_stops(bench: ui.Bench, with_you: Path) -> None:
+    bench.start(str(with_you), pace=30)
+    _until(bench, lambda es: len(_turns(es)) == 1)
+    bench.switch("open")
+    bench.stop()  # before the switch is done: Stop wins
+    events = _until(bench, _over)
+    bench.join(5)
+    assert events[-1]["kind"] == "stopped"
+    assert "switched" not in _kinds(_events(bench))
+
+
 def test_a_second_run_is_refused_while_one_is_going(bench: ui.Bench, with_you: Path) -> None:
     assert bench.start(str(with_you)) is None
     _until(bench, _asked)

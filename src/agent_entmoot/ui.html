@@ -27,7 +27,8 @@
   header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line);
            padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   header h1 { font-size: 16px; margin: 0 12px 0 0; }
-  input, textarea, button { font: inherit; color: inherit; }
+  input, textarea, button, select { font: inherit; color: inherit; }
+  select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
   input[type=text] { flex: 1 1 200px; min-width: 160px; }
   input, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
   input[type=number] { width: 80px; }
@@ -118,6 +119,8 @@
   <button id="load">Load</button>
   <label>Turns <input type="number" id="turns" min="1" placeholder="moot's"></label>
   <label>Pace <input type="number" id="pace" min="0" step="any" placeholder="moot's"></label>
+  <label title="Round-robin takes turns; open has everyone reply at once. Changed during a run, the moot goes on in the new one">Order
+    <select id="order"><option value="">moot's</option><option value="round-robin">round-robin</option><option value="open">open</option></select></label>
   <button id="start" class="primary">Start</button>
   <button id="stop" disabled>Stop</button>
   <label title="An agent's turn that fails on Claude's usage limit is tried again after the reset, or every hour when the limit gives no time"><input type="checkbox" id="limits"> Wait out usage limits</label>
@@ -204,8 +207,10 @@ $("start").onclick = () => {
   const path = $("path").value.trim();
   if (!path) { status("Name a moot file first.", true); return; }
   if (path.endsWith(".jsonl")) { status("A transcript is only read; start its moot file.", true); return; }
-  call("/start", {path, turns: numberOf("turns"), pace: numberOf("pace")});
+  call("/start", {path, turns: numberOf("turns"), pace: numberOf("pace"), order: $("order").value || null});
 };
+// During a run, a new order switches the moot to it; before one, it goes with Start.
+$("order").onchange = () => { if (running) call("/switch", {order: $("order").value || null}); };
 $("stop").onclick = () => call("/stop");
 
 // The box for usage limits: the bench holds it, and tells every page when it changes.
@@ -681,6 +686,11 @@ function handle(event) {
     case "asking": asked(event); break;
     case "answered": answered(event); break;
     case "queued": queued(event); break;
+    case "switching":
+      status(event.open ? `Switching to ${event.order} once the replies in progress are posted…`
+                        : `Switching to ${event.order} once the turn in progress is written…`);
+      break;
+    case "switched": note(`Switched to ${event.order}.`); status("Running."); break;
     case "stopping":
       status(event.open ? "Stopping once the replies in progress are done; they're dropped…" : "Stopping once the turn in progress is written…");
       break;

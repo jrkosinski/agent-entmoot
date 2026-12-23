@@ -42,7 +42,8 @@ import yaml
 from agent_commons import Capability, SpecError, parse_spec
 
 DEFAULT_HOST = "host"
-ORDERS = ("round-robin", "open")
+Order = Literal["round-robin", "open"]
+ORDERS: tuple[Order, ...] = ("round-robin", "open")
 ON_ERROR = ("stop", "continue")
 DEFAULT_FAILURES_IN_A_ROW = 3  # Gastown blocks a worker respawned three times
 DEFAULT_CUT_ACTIONS_AT = 4000  # a pod's answer whole, most times; a file it read, not
@@ -92,7 +93,7 @@ class MootSpec:
     participants: tuple[Participant, ...]
     stop: Stop
     host: str = DEFAULT_HOST
-    order: Literal["round-robin", "open"] = "round-robin"
+    order: Order = "round-robin"
     pace: float = 0.0
     on_error: Literal["stop", "continue"] = "stop"
     path: Path | None = None

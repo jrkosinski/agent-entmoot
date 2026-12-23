@@ -102,6 +102,7 @@ class Door:
     def __init__(self) -> None:
         self._inbox: queue.SimpleQueue[tuple[str, str]] = queue.SimpleQueue()
         self._stopped = threading.Event()
+        self._finishing = threading.Event()
         self._lock = threading.Lock()
         self._back: list[tuple[str, str]] = []  # taken and handed back: they come out first
         self._gone: set[str] = set()
@@ -134,6 +135,19 @@ class Door:
     def stopped(self) -> bool:
         """Whether Stop has knocked."""
         return self._stopped.is_set()
+
+    def finish(self) -> None:
+        """Ask the moot to end once the replies being written are posted: no new one starts.
+
+        How the bench switches an open moot to round-robin. A reply being written goes in as it
+        stands, with no second look; a message sent meanwhile is kept, and Stop still drops.
+        """
+        self._finishing.set()
+
+    @property
+    def finishing(self) -> bool:
+        """Whether the moot has been asked to finish."""
+        return self._finishing.is_set()
 
     def take(self, timeout: float) -> tuple[str, str] | None:
         """The next message, waiting up to `timeout` for one; None when none came."""
@@ -254,6 +268,10 @@ class _Room:
             self._end("time")
         return self.ending is not None
 
+    def _finishing(self) -> bool:
+        """Whether the moot is to end once the replies being written are posted."""
+        return self.door is not None and self.door.finishing
+
     def _due(self, chair: _Chair) -> bool:
         name = chair.seat.name
         return any(m.speaker != name for m in self.messages[chair.read :])
@@ -333,7 +351,7 @@ class _Room:
                 with self.lock:
                     chair.waiting = True
                     self.lock.notify_all()
-                    while self.ending is None and not self._due(chair):
+                    while self.ending is None and (self._finishing() or not self._due(chair)):
                         self.lock.wait()
                     chair.waiting = False
                     if self._stopping():
@@ -365,7 +383,11 @@ class _Room:
         """Wait `seconds`, or until the moot ends."""
         end = time.monotonic() + seconds
         with self.lock:
-            while not self._stopping() and (left := end - time.monotonic()) > 0:
+            while (
+                not self._stopping()
+                and not self._finishing()
+                and (left := end - time.monotonic()) > 0
+            ):
                 self.lock.wait(min(left, TICK))
 
     def _agent(self, seat: Seat, *more: str) -> Agent:
@@ -408,7 +430,8 @@ class _Room:
                     if self._stopping():
                         return self._dropped(name, span)
                     came = [m for m in self.messages[len(seen) :] if m.speaker != name]
-                    if not came or looks >= MOST_LOOKS or keeps_quiet(draft.text):
+                    finished = not came or looks >= MOST_LOOKS or keeps_quiet(draft.text)
+                    if finished or self._finishing():  # finishing: as it stands
                         return self._settle(chair, span, draft, seen, turns)
                     now_seen, now_turns = list(self.messages), list(self.turn_of)
                 looks += 1
@@ -517,7 +540,7 @@ class _Room:
                         self.lock.wait(TICK)
                 if self.door is not None and (sent := self.door.take(TICK)) is not None:
                     with self.lock:
-                        if not self._stopping():
+                        if not self._stopping() and not self._finishing():
                             self._person(*sent)
                         else:
                             self.door.hand_back(sent)  # for the bench to keep
@@ -537,8 +560,11 @@ class _Room:
         return Held(self.turn, self.failed, self.ending or "request", self.unseated)
 
     def _over(self) -> bool:
-        """Whether the moot is ending, ended here if it's quiet, stopped or out of time."""
-        if self.ending is None and self._quiet():
+        """Whether the moot is ending: finished, quiet, stopped or out of time, ended here if so."""
+        if self.ending is None and self._finishing():
+            if all(c.waiting or c.gone for c in self.chairs):  # every reply in progress is in
+                self._end("request")
+        elif self.ending is None and self._quiet():
             self._end("quiet")
         return self._stopping()
 

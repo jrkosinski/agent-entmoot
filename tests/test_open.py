@@ -831,3 +831,102 @@ def test_a_person_who_left_is_not_waited_on(tmp_path: Path) -> None:
     brains = Brains(always("PASS"), people=("jo",))
     outcome, _ = _run(_open(("ann", "jo")), brains, tmp_path, door=door)
     assert outcome.stopped_by == "quiet"
+
+
+# Finishing: how an open moot ends when the bench switches it to round-robin
+
+
+def test_finishing_posts_the_reply_in_progress_and_starts_no_more(tmp_path: Path) -> None:
+    door = Door()
+
+    def reply(spec: AgentSpec, messages: Sequence[Message]) -> str:
+        del spec, messages
+        door.finish()  # asked while the reply is being written
+        return "Ann's point."
+
+    brains = Brains(reply, people=("jo",))
+    outcome, records = _run(_open(("ann", "jo")), brains, tmp_path, door=door)
+    assert [(r.speaker, r.text) for r in records] == [("ann", "Ann's point.")]
+    assert len(brains.of("ann")) == 1
+    assert outcome.stopped_by == "request"
+
+
+def test_finishing_takes_no_second_look(tmp_path: Path) -> None:
+    door = Door()
+    ann_posted = threading.Event()
+
+    def reply(spec: AgentSpec, messages: Sequence[Message]) -> str:
+        del messages
+        if spec.name == "ann":
+            return "Ann first."
+        assert ann_posted.wait(WAIT)  # bob's reply is crossed by ann's
+        door.finish()
+        return "Bob's point."
+
+    def watch(record: Record) -> None:
+        if record.speaker == "ann":
+            ann_posted.set()
+
+    brains = Brains(reply, people=("jo",))
+    outcome, records = _run(_open(("ann", "bob", "jo")), brains, tmp_path, door=door, watch=watch)
+    assert sorted(r.text for r in records) == ["Ann first.", "Bob's point."]
+    assert len(brains.of("bob")) == 1  # posted as it stood
+    assert len(brains.of("ann")) == 1  # due again once bob posted, and didn't start
+    assert outcome.stopped_by == "request"
+
+
+def test_a_message_sent_while_finishing_is_handed_back(tmp_path: Path) -> None:
+    door = Door()
+
+    def reply(spec: AgentSpec, messages: Sequence[Message]) -> str:
+        del spec, messages
+        door.finish()
+        door.send("jo", "Wait for me.")
+        return "Ann."
+
+    _, records = _run(_open(("ann", "jo")), Brains(reply, people=("jo",)), tmp_path, door=door)
+    assert [r.speaker for r in records] == ["ann"]
+    assert door.left() == [("jo", "Wait for me.")]  # for the bench, to go in at jo's next turn
+
+
+def test_finishing_does_not_wait_out_a_seats_rest(tmp_path: Path) -> None:
+    door = Door()
+
+    def reply(spec: AgentSpec, messages: Sequence[Message]) -> str:
+        del spec, messages
+        door.finish()
+        return "Ann."
+
+    began = time.monotonic()
+    _run(_open(("ann", "jo"), pace=60), Brains(reply, people=("jo",)), tmp_path, door=door)
+    assert time.monotonic() - began < WAIT
+
+
+def test_stop_while_finishing_drops_the_reply(tmp_path: Path) -> None:
+    door = Door()
+
+    def reply(spec: AgentSpec, messages: Sequence[Message]) -> str:
+        del spec, messages
+        door.finish()
+        door.stop()  # Stop wins: the reply is dropped, as at any Stop
+        return "Ann."
+
+    outcome, records = _run(
+        _open(("ann", "jo")), Brains(reply, people=("jo",)), tmp_path, door=door
+    )
+    assert records == []
+    assert outcome.stopped_by == "request"
+
+
+def test_the_moots_span_names_its_order(tmp_path: Path) -> None:
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    _run(_open(("ann",), turns=1), Brains(always("Hi.")), tmp_path, tracer=provider.get_tracer("t"))
+    (moot,) = [s for s in exporter.get_finished_spans() if s.name == "moot m"]
+    assert moot.attributes is not None
+    assert moot.attributes["agent_entmoot.order"] == "open"

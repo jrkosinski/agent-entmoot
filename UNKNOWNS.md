@@ -5,6 +5,10 @@ a change answers it.
 
 ## 2026-12-23
 
+- **A switch is a new run.** The moot's span ends and a new one starts, linked to it, and the time
+  limit counts from the switch. The page is drawn again from the transcript
+- **A switch out of open waits for the slowest reply.** A pod writing a long answer holds the switch
+  until it's done. Stop still drops it at once
 - **Agents only pulse slowly.** The fast pulse is for typing, and an agent's reply comes back whole:
   the Claude Code backend doesn't stream it, and a pod's `ask` can't. Streaming replies is a Beads
   item of its own

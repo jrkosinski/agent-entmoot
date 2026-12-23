@@ -331,7 +331,10 @@ def run(
     position = _next_seat(spec, seats, earlier)
     in_a_row = dict.fromkeys((s.name for s in seats), 0)
     unseated: list[str] = []
-    attributes: tracing.TurnAttributes = {"agent_entmoot.moot": spec.name}
+    attributes: tracing.TurnAttributes = {
+        "agent_entmoot.moot": spec.name,
+        "agent_entmoot.order": spec.order,
+    }
     links: list[trace.Link] = []
     if earlier:
         attributes["agent_entmoot.resumed_after"] = before

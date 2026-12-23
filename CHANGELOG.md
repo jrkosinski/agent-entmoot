@@ -9,6 +9,8 @@ its GitHub release notes.
 
 ### Added
 
+- The bench's Order: the order a run takes, over the moot file's, and switched during a run. An
+  open moot switched to round-robin posts the replies being written before it goes on
 - Avatars on the bench: each seat gets a pixel portrait drawn from its name, the same every time,
   shown beside its name in a column of the seats on the left, and beside each turn. A seat's avatar pulses while its agent takes its
   turn, and twice as fast while its person types
