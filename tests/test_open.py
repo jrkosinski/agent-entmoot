@@ -930,3 +930,29 @@ def test_the_moots_span_names_its_order(tmp_path: Path) -> None:
     (moot,) = [s for s in exporter.get_finished_spans() if s.name == "moot m"]
     assert moot.attributes is not None
     assert moot.attributes["agent_entmoot.order"] == "open"
+
+
+def test_a_message_waiting_while_finishing_does_not_spin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    door = Door()
+    handed_back = 0
+    hand_back = Door.hand_back
+
+    def counted(self: Door, item: tuple[str, str]) -> None:
+        nonlocal handed_back
+        handed_back += 1
+        hand_back(self, item)
+
+    monkeypatch.setattr(Door, "hand_back", counted)
+
+    def reply(spec: AgentSpec, messages: Sequence[Message]) -> str:
+        del spec, messages
+        door.finish()
+        door.send("jo", "Wait for me.")
+        time.sleep(0.5)  # a slow reply, still being written
+        return "Ann."
+
+    _run(_open(("ann", "jo")), Brains(reply, people=("jo",)), tmp_path, door=door)
+    assert handed_back <= 2
+    assert door.left() == [("jo", "Wait for me.")]

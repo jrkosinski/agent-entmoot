@@ -183,6 +183,18 @@ def _order(text: str | None) -> Order | None:
     return None
 
 
+def _without(spec: MootSpec, out: set[str], agents: dict[Path, Agent], *, order: Order) -> MootSpec:
+    """The moot in `order`, without the seats named in `out`, and without their roles."""
+    kept = tuple(p for p in spec.participants if (p.name or agents[p.agent].name) not in out)
+    return replace(
+        spec,
+        order=order,
+        participants=kept,
+        president=None if spec.president in out else spec.president,
+        scribe=None if spec.scribe in out else spec.scribe,
+    )
+
+
 def _avatars(names: Iterable[object]) -> dict[str, str]:
     """Each name's avatar, as the page takes it. A speaker that isn't a name gets none."""
     return {name: avatars.data_uri(name) for name in names if isinstance(name, str)}
@@ -522,6 +534,7 @@ class Bench:
         agents: dict[Path, Agent] = {}  # as the run loaded them
         door: Door | None = None
         switched: Order | None = None  # the order just switched to, said once the page is drawn
+        out: set[str] = set()  # unseated, or people who left: out of the runs after a switch
         try:
             spec = read_moot(path)
             held = replace(spec, order=order or spec.order)
@@ -560,11 +573,10 @@ class Bench:
                 with self._changed:
                     self._door = door
                     self._order, self._file_order = held.order, spec.order
-                    if door is not None:
-                        for name in self._gone:  # whoever left the run stays gone after a switch
-                            door.leave(name)
-                        if self._stopping:  # Stop, while the run switched: this one stops at once
-                            door.stop()
+                    if (
+                        door is not None and self._stopping
+                    ):  # Stop during the switch: it stops at once
+                        door.stop()
                 with exporting() as tracer:
                     outcome = run(
                         held,
@@ -584,12 +596,16 @@ class Bench:
                     to, self._switch_to = self._switch_to, None
                     if to is None or outcome.stopped_by != "request":
                         break  # stopped, or ended for its own reason first
+                    out |= set(outcome.unseated) | self._gone
+                    held = _without(spec, out, agents, order=to)
+                    if not held.participants:
+                        break  # no one left to go on
                     self._keep_left(door)
                     self._door = None  # until the next run's: what's sent meanwhile is queued
                     self._stopping = False
                     self._asked = None
                     self._afresh()  # the page is drawn again, as the new run goes on
-                held, switched = replace(spec, order=to), to
+                switched = to
             if outcome.stopped_by == "request":
                 over = {"kind": "stopped", "transcript": str(transcript.path)}
             else:
@@ -657,7 +673,7 @@ class Bench:
         The wait is until the limit's reset time and a margin, or `RETRY_EVERY` when it gives none
         or gives one already past, read against the clock: a machine that sleeps through it tries
         the turn again on waking. Each wait is an event on the turn's span, which is the current
-        one. Stop ends it with `StopRequested`; unticking the box, with False.
+        one. Stop ends it with `StopRequested`; unticking the box, or a switch, with False.
         """
         if not hit_limit(said):
             return False
@@ -686,7 +702,7 @@ class Bench:
             while (left := (until - _now()).total_seconds()) > 0:
                 if self._stopping_now():
                     raise StopRequested
-                if not self._ticked():
+                if not self._ticked() or self._switch_to is not None:  # a switch, as unticking
                     return False
                 self._changed.wait(min(left, LONGEST_NAP))
             if self._stopping_now():

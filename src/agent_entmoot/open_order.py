@@ -536,8 +536,11 @@ class _Room:
                 with self.lock:
                     if self._over():
                         break
-                    if self.door is None:
+                    if (
+                        self.door is None or self._finishing()
+                    ):  # finishing: messages are the bench's
                         self.lock.wait(TICK)
+                        continue
                 if self.door is not None and (sent := self.door.take(TICK)) is not None:
                     with self.lock:
                         if not self._stopping() and not self._finishing():

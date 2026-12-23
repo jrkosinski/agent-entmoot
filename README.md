@@ -294,9 +294,10 @@ sent. Leave stops the moot waiting on the person, and it can end quiet.
 Order, beside Turns and Pace, overrides the moot file's order for a run, and changing it during a
 run switches the moot to the other order. Round-robin ends as Stop ends it, once the turn in
 progress is written. Open ends once the replies being written are posted, as they stand, with no
-second look and no new reply started; a message sent meanwhile waits for the person's turn. The run
-then goes on from the transcript in the new order, numbered on and counted against the same turn
-limit. The moot file isn't changed, and each run's span records its order. `stop.minutes` counts
+second look and no new reply started; a message sent meanwhile waits for the person's turn, and a
+seat waiting out a usage limit fails that turn, as unticking the box does. The run then goes on from
+the transcript in the new order, numbered on and counted against the same turn limit. A seat that
+lost its place, or a person who left, stays out after the switch, and a role it held goes with it. The moot file isn't changed, and each run's span records its order. `stop.minutes` counts
 from the switch, as it counts from a Start.
 
 Each seat has an avatar, a small pixel portrait the bench draws from its name. A hash of the name

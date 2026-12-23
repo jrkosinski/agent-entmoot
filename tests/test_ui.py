@@ -358,6 +358,86 @@ def test_a_message_sent_while_open_finishes_goes_in_at_the_persons_turn(
     _until(bench, _over)
 
 
+def test_a_person_who_left_is_out_of_the_run_after_a_switch(
+    bench: ui.Bench, with_you: Path
+) -> None:
+    _write(with_you, with_you.read_text(encoding="utf-8").replace("on_error: continue\n", ""))
+    bench.start(str(with_you), order="open", turns=12, pace=0.3)
+    _until(bench, lambda es: len(_turns(es)) >= 1)
+    assert bench.leave("guest") is None
+    assert bench.switch("round-robin") is None
+    _until(bench, lambda es: "switched" in _kinds(es))
+    events = _until(bench, lambda es: len(_turns(es)) >= 3 or _over(es), within=10)
+    assert [p["name"] for p in _opened(events)[0]["participants"]] == ["builder", "skeptic"]
+    assert all(t["ok"] for t in _turns(events))  # no turn of theirs failed and ended it
+    bench.stop()
+    _until(bench, _over)
+
+
+class _Broken:
+    """A backend whose every turn fails."""
+
+    name = "broken"
+
+    def run(self, spec: Any, messages: Any, tools: Any) -> agent_commons.Turn:
+        del spec, messages, tools
+        raise TurnFailed("the pod is down")
+
+
+def test_a_seat_lost_stays_lost_after_a_switch(
+    bench: ui.Bench, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(
+        tmp_path / "good.yaml",
+        "name: good\nbackend: scripted\ninstructions: Talk.\n"
+        "options: {lines: ['One.', 'Two.', 'Three.']}\n",
+    )
+    _write(tmp_path / "bad.yaml", "name: bad\nbackend: scripted\ninstructions: Talk.\n")
+    moot_file = _write(
+        tmp_path / "moot.yaml",
+        "name: lossy\nopening: Go.\npace: 0.2\nstop: {turns: 40}\non_error: continue\n"
+        "failures_in_a_row: 1\nparticipants:\n  - agent: good.yaml\n  - agent: bad.yaml\n",
+    )
+    load = agent_commons.load
+
+    def loaded(path: Path) -> Any:
+        agent = load(path)
+        return (
+            agent_commons.agent_from(agent.spec, using=_Broken()) if path.stem == "bad" else agent
+        )
+
+    monkeypatch.setattr(ui, "load_agent", loaded)
+    bench.start(str(moot_file))
+    _until(bench, lambda es: any(t.get("unseated") for t in _turns(es)))
+    assert bench.switch("open") is None
+    _until(bench, lambda es: "switched" in _kinds(es))
+    events = _until(bench, lambda es: len(_turns(es)) >= 2 or _over(es), within=10)
+    assert [p["name"] for p in _opened(events)[0]["participants"]] == ["good"]
+    assert all(t["speaker"] == "good" for t in _turns(events))
+    bench.stop()
+    _until(bench, _over)
+
+
+def test_a_switch_out_of_open_ends_a_usage_limit_wait(
+    bench: ui.Bench, limited: tuple[Path, _Limited], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    moot_file, backend = limited
+    monkeypatch.setattr(ui, "RETRY_EVERY", 60)  # a long wait: the switch mustn't sit it out
+    bench.wait_out_limits(on=True)
+    bench.start(str(moot_file), order="open", turns=3)
+    _until(bench, lambda es: bool(_limited(es)))
+    assert bench.switch("round-robin") is None
+    events = _until(bench, lambda es: len(_turns(es)) >= 1 and "switched" in _kinds(es))
+    (earlier,) = [e for e in events if e["kind"] == "earlier"]
+    (failed,) = earlier["turns"]
+    assert not failed["ok"]
+    assert "hit your 5-hour limit" in failed["error"]  # it failed as unticking the box fails it
+    assert _turns(events)[0]["text"] == "Back again."  # and round-robin took the seat's turn again
+    assert backend.tries >= 2
+    bench.stop()
+    _until(bench, _over)
+
+
 def test_stop_after_a_switch_is_asked_stops(bench: ui.Bench, with_you: Path) -> None:
     bench.start(str(with_you), pace=30)
     _until(bench, lambda es: len(_turns(es)) == 1)
