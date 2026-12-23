@@ -19,6 +19,8 @@
                                     # running loses its seat; 3 when left out
     cut_actions_at: 4000            # characters of each piece of text in an action's input and
                                     # result the transcript keeps; 4000 when left out
+    shared: shared                  # a folder every seat is told of and a pod seat may write in,
+                                    # relative to this file; ./shared when left out, false for none
 
 An unknown key is refused.
 """
@@ -42,10 +44,12 @@ DEFAULT_CUT_ACTIONS_AT = 4000  # a pod's answer whole, most times; a file it rea
 
 WHOLE_FAILURES = "'failures_in_a_row' must be a whole number, one or more"
 WHOLE_CHARACTERS = "'cut_actions_at' must be a whole number of characters, one or more"
+SHARED_FOLDER = "'shared' must be a folder's path, or false for no shared folder"
+DEFAULT_SHARED = "shared"  # beside the moot file
 
 KNOWN_KEYS = frozenset(
     {"name", "opening", "host", "participants", "order", "pace", "stop", "on_error"}
-    | {"failures_in_a_row", "cut_actions_at"}
+    | {"failures_in_a_row", "cut_actions_at", "shared"}
 )
 PARTICIPANT_KEYS = frozenset({"agent", "name", "tools"})
 STOP_KEYS = frozenset({"turns", "phrase"})
@@ -87,6 +91,7 @@ class MootSpec:
     path: Path | None = None
     failures_in_a_row: int = DEFAULT_FAILURES_IN_A_ROW
     cut_actions_at: int = DEFAULT_CUT_ACTIONS_AT
+    shared: Path | None = None  # the shared folder, resolved; None for none
 
     def __post_init__(self) -> None:
         """The counts checked here too, for a spec built in code."""
@@ -135,6 +140,23 @@ def _granted(capability: Capability, folder: Path | None) -> Capability:
     if isinstance(settings.get("args"), list):
         settings["args"] = [_from_moot(arg, folder) for arg in settings["args"]]
     return replace(capability, settings=MappingProxyType(settings))
+
+
+def _shared(mapping: Mapping[str, Any], folder: Path | None) -> Path | None:
+    """The shared folder: as given, else beside the moot file; None when it's false or null."""
+    if "shared" not in mapping:
+        return folder / DEFAULT_SHARED if folder is not None else None
+    value = mapping["shared"]
+    if value is None or value is False:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise MootSpecError(SHARED_FOLDER)
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        if folder is None:
+            raise MootSpecError("'shared' is relative, and a moot with no file has no folder")
+        path = folder / path
+    return path.resolve()
 
 
 def _tools(value: object, what: str, folder: Path | None) -> tuple[Capability, ...]:
@@ -213,6 +235,7 @@ def parse_moot(data: object, *, path: Path | None = None) -> MootSpec:
         failures_in_a_row=cap,
         cut_actions_at=limit,
         path=path,
+        shared=_shared(mapping, folder),
     )
 
 
