@@ -5,11 +5,13 @@ from __future__ import annotations
 import contextlib
 import http.client
 import json
+import re
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 
 import agent_commons
@@ -861,6 +863,19 @@ def test_the_page_is_served_with_the_token(served: tuple[ui.Server, str]) -> Non
     assert status == 200
     assert "<title>" in page
     assert server.url == f"http://127.0.0.1:{server.port}/?token={token}"
+
+
+@pytest.mark.enable_socket
+def test_the_page_has_its_own_icon(served: tuple[ui.Server, str]) -> None:
+    server, token = served
+    _, page = _call(server, "GET", f"/?token={token}")
+    found = re.search(
+        r'<link rel="icon" type="image/svg\+xml" href="data:image/svg\+xml,([^"]+)">', page
+    )
+    assert found is not None  # inline: the page asks the server for nothing else
+    icon = unquote(found.group(1))
+    assert icon.startswith("<svg ")
+    assert icon.endswith("</svg>")
 
 
 @pytest.mark.enable_socket
