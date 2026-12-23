@@ -9,6 +9,11 @@ its GitHub release notes.
 
 ### Added
 
+- The shared folder: `shared` in the moot file names a folder the seats keep files in, `./shared`
+  by default. Each agent is told where it is and what's in it at the start of its turn, a pod seat
+  is given it to write in through `POD_WRITE_FOLDERS`, and each turn's record lists the files it
+  added, changed or removed. The bench lists the folder and opens its files, drawing Markdown and
+  Mermaid diagrams
 - `agent-entmoot ui`: the bench, a page on this machine that loads a moot or a transcript, runs and
   stops the moot, and shows each turn as it's taken. A person's seat is taken there: they can send
   at any time, what they send between their turns is posted as one message at the next, and

@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Entmoot</title>
+<!-- Agents write the shared files: an image they name from elsewhere isn't fetched. -->
+<meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob:">
 <script>
   // Before the page is drawn: the theme chosen last time, if one was.
   if (localStorage.getItem("theme")) document.documentElement.dataset.theme = localStorage.getItem("theme");
@@ -64,6 +66,23 @@
                       padding: 4px 8px; margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .seat textarea { width: 100%; min-height: 72px; resize: vertical; }
   .seat .buttons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+  .turn .files { margin-top: 6px; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+  .linkish { border: none; background: none; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font-size: inherit; }
+  dialog#viewer { width: min(920px, 94vw); max-height: 86vh; padding: 0; border: 1px solid var(--line); border-radius: 8px;
+                  background: var(--panel); color: var(--ink); }
+  dialog#viewer::backdrop { background: rgb(0 0 0 / .35); }
+  #viewer .bar { position: sticky; top: 0; display: flex; gap: 8px; align-items: center; padding: 8px 12px;
+                 background: var(--panel); border-bottom: 1px solid var(--line); }
+  #viewer .bar b { flex: 1; overflow-wrap: anywhere; }
+  #viewer .body { padding: 8px 16px 16px; overflow-wrap: anywhere; }
+  #viewer .body pre { font: 13px/1.45 var(--mono); white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line);
+                      border-radius: 6px; padding: 8px; }
+  #viewer .body table { border-collapse: collapse; margin: 8px 0; }
+  #viewer .body th, #viewer .body td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+  #viewer .body code { font-family: var(--mono); font-size: 13px; }
+  #viewer .body .diagram { margin: 10px 0; text-align: center; }
+  #viewer .listing div { padding: 3px 0; }
+  #viewer .listing span { color: var(--muted); font-size: 13px; margin-left: 8px; }
 </style>
 </head>
 <body>
@@ -76,6 +95,7 @@
   <button id="start" class="primary">Start</button>
   <button id="stop" disabled>Stop</button>
   <label title="An agent's turn that fails on Claude's usage limit is tried again after the reset, or every hour when the limit gives no time"><input type="checkbox" id="limits"> Wait out usage limits</label>
+  <button id="shared" disabled title="The files the seats keep together">Shared files</button>
   <button id="theme"></button>
   <div id="status"></div>
 </header>
@@ -85,6 +105,10 @@
   <div id="speaking" class="note"></div>
 </main>
 <div id="people"></div>
+<dialog id="viewer">
+  <div class="bar"><b id="viewing"></b><button id="to-list">All files</button><button id="close">Close</button></div>
+  <div class="body" id="shown"></div>
+</dialog>
 <script>
 "use strict";
 const token = new URLSearchParams(location.search).get("token") || "";
@@ -100,6 +124,7 @@ let persons = new Set();   // the people's names in the moot shown
 let seats = {};            // name -> {root, box, send, leave, clock, queued, deadline, asked, answering, sent}
 let running = false;
 let ticking = null;
+let folder = null;         // the shared folder of the moot shown, if it has one
 
 function status(text, bad) {
   $("status").textContent = text || "";
@@ -166,6 +191,12 @@ function limited(event) {
     : `${event.name} hit the usage limit, which gave no reset time. Its turn is tried again at ${at}.`;
 }
 
+function sharedFolder(path) {
+  folder = path || null;
+  $("shared").disabled = !folder;
+  $("shared").title = folder ? `The files the seats keep together, in ${folder}` : "This moot has no shared folder";
+}
+
 function clear() {
   $("turns-list").replaceChildren();
   $("who").textContent = "";
@@ -200,6 +231,21 @@ function addTurn(record) {
     text = record.actions && record.actions.length ? "Said nothing, after its actions." : "Passes.";
   }
   card.append(el("div", "text", text));
+  if (record.shared && record.shared.length) {
+    const files = el("div", "files", "Shared folder:");
+    for (const change of record.shared) {
+      const item = el("span");
+      if (change.change === "removed") item.append(el("span", null, change.file));
+      else {
+        const open = el("button", "linkish", change.file);
+        open.onclick = () => openFile(change.file);
+        item.append(open);
+      }
+      item.append(` ${change.change}`);
+      files.append(item);
+    }
+    card.append(files);
+  }
   if (record.actions && record.actions.length) {
     const more = el("details");
     more.append(el("summary", null, `${record.actions.length} action${record.actions.length > 1 ? "s" : ""}`));
@@ -336,6 +382,124 @@ function tick() {
   if (!any && ticking) { clearInterval(ticking); ticking = null; }
 }
 
+// The shared folder: its files, read through the bench, and Markdown and Mermaid drawn on the page.
+// The scripts that draw them are fetched the first time they're needed, each pinned to a version and
+// checked against its hash. What a file's Markdown makes is cleaned before it's shown, and diagrams are
+// drawn in Mermaid's strict mode, since the seats wrote them. Without the scripts a file shows as text.
+
+const RENDERERS = {
+  marked: {src: "https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js",
+           integrity: "sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+"},
+  purify: {src: "https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js",
+           integrity: "sha384-JEyTNhjM6R1ElGoJns4U2Ln4ofPcqzSsynQkmEc/KGy6336qAZl70tDLufbkla+3"},
+  mermaid: {src: "https://cdn.jsdelivr.net/npm/mermaid@11.6.0/dist/mermaid.min.js",
+            integrity: "sha384-zkWMJO4sgpPUzyuOgDx8HB/K55glbAwajEpk1Go2NWRuPkPA/wIhoEJTuSkmOYrV"},
+};
+const fetched = {};
+
+function need(name) {
+  if (!fetched[name]) {
+    fetched[name] = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = RENDERERS[name].src;
+      script.integrity = RENDERERS[name].integrity;
+      script.crossOrigin = "anonymous";
+      script.onload = resolve;
+      script.onerror = () => { delete fetched[name]; script.remove(); reject(new Error(`couldn't fetch ${name}`)); };
+      document.head.append(script);
+    });
+  }
+  return fetched[name];
+}
+
+async function getShared(query) {
+  const response = await fetch(`/shared?token=${encodeURIComponent(token)}${query}`).catch(() => null);
+  if (!response) return {error: "The bench isn't answering."};
+  const data = await response.json().catch(() => ({}));
+  return response.ok ? data : {error: data.error || `${response.status}`};
+}
+
+function showing(title) {
+  $("viewing").textContent = title;
+  $("shown").replaceChildren();
+  if (!$("viewer").open) $("viewer").showModal();
+  return $("shown");
+}
+
+async function openList() {
+  const listing = await getShared("");
+  const body = showing(listing.error ? "Shared files" : listing.folder);
+  $("to-list").hidden = true;
+  if (listing.error) { body.append(el("p", null, listing.error)); return; }
+  if (!listing.files.length) { body.append(el("p", null, "Nothing in it yet.")); return; }
+  const list = el("div", "listing");
+  for (const item of listing.files) {
+    const row = el("div");
+    const open = el("button", "linkish", item.file);
+    open.onclick = () => openFile(item.file);
+    row.append(open, el("span", null, item.size < 1024 ? `${item.size} B` : `${(item.size / 1024).toFixed(1)} KB`));
+    list.append(row);
+  }
+  body.append(list);
+}
+
+async function openFile(file) {
+  const read = await getShared(`&file=${encodeURIComponent(file)}`);
+  const body = showing(file);
+  $("to-list").hidden = false;
+  if (read.error) { body.append(el("p", null, read.error)); return; }
+  const kind = file.toLowerCase().split(".").pop();
+  try {
+    if (kind === "md" || kind === "markdown") await drawMarkdown(body, read.text);
+    else if (kind === "mmd" || kind === "mermaid") await drawDiagrams(body, [diagram(body, read.text)]);
+    else body.append(el("pre", null, read.text));
+  } catch (error) {
+    body.replaceChildren(el("p", "note", `Shown as text: ${error.message}.`), el("pre", null, read.text));
+  }
+}
+
+function diagram(body, text) {
+  const node = el("div", "diagram", text);
+  node.dataset.source = text;  // Mermaid draws over the text, and a failure needs it back
+  if (body) body.append(node);
+  return node;
+}
+
+async function drawMarkdown(body, text) {
+  await Promise.all([need("marked"), need("purify")]);
+  body.innerHTML = DOMPurify.sanitize(marked.parse(text));
+  for (const link of body.querySelectorAll("a[href]")) { link.target = "_blank"; link.rel = "noopener noreferrer"; }
+  const nodes = [];
+  for (const code of body.querySelectorAll("pre > code.language-mermaid")) {
+    const node = diagram(null, code.textContent);
+    code.parentElement.replaceWith(node);
+    nodes.push(node);
+  }
+  if (nodes.length) await drawDiagrams(body, nodes);
+}
+
+// Each diagram drawn on its own: one that fails shows its source, and the others are still drawn.
+async function drawDiagrams(body, nodes) {
+  try {
+    await need("mermaid");
+  } catch {
+    for (const node of nodes) node.replaceWith(el("pre", null, node.dataset.source));
+    return;
+  }
+  mermaid.initialize({startOnLoad: false, securityLevel: "strict", theme: dark() ? "dark" : "default"});
+  for (const node of nodes) {
+    try {
+      await mermaid.run({nodes: [node]});
+    } catch {
+      node.replaceWith(el("p", "note", "This diagram couldn't be drawn:"), el("pre", null, node.dataset.source));
+    }
+  }
+}
+
+$("shared").onclick = openList;
+$("to-list").onclick = openList;
+$("close").onclick = () => $("viewer").close();
+
 // Light or dark: the system's until the button is used, then the one chosen, kept in this browser.
 
 const system = matchMedia("(prefers-color-scheme: dark)");
@@ -356,11 +520,13 @@ function handle(event) {
   switch (event.kind) {
     case "reset": clear(); setRunning(false); status(""); break;
     case "loaded":
+      sharedFolder(event.shared);
       showOpening(event);
       for (const record of event.turns) addTurn(record);
       status(`Loaded${event.going_on ? event.going_on.replace(/^;/, ":") : ", with no turns yet"}.`);
       break;
     case "transcript":
+      sharedFolder(event.shared);
       $("path").value = event.path;
       persons = new Set(); buildSeats([]);
       $("who").textContent = `Reading ${event.path}`;
@@ -368,7 +534,7 @@ function handle(event) {
       status(`${event.turns.length} turns.`);
       break;
     case "refused": status(event.error, true); setRunning(false); break;
-    case "opened": setRunning(true); showOpening(event); status("Running."); break;
+    case "opened": setRunning(true); sharedFolder(event.shared); showOpening(event); status("Running."); break;
     case "earlier":
       for (const record of event.turns) addTurn(record);
       note(`Going on after turn ${event.turns[event.turns.length - 1].turn}.`);

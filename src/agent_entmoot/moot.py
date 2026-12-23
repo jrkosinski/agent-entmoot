@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from itertools import pairwise
@@ -15,6 +16,7 @@ from agent_commons import load as load_agent
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 
+from . import shared as sharing
 from . import tracing
 from .spec import MootSpec, Participant
 from .transcript import FIELD_NAMES, Record, Transcript, kept
@@ -76,9 +78,12 @@ def _seated(participant: Participant, load: Loader) -> Seat:
 def seats_for(spec: MootSpec, load: Loader = load_agent) -> tuple[Seat, ...]:
     """Load every participant's agent, under the participant's name when the moot gives one.
 
-    Names must be distinct; the transcript keys on them.
+    Names must be distinct; the transcript keys on them. With a shared folder, a pod seat that
+    starts its own server is given it to write in.
     """
     seats = tuple(_seated(p, load) for p in spec.participants)
+    if spec.shared is not None:
+        seats = tuple(Seat(s.participant, sharing.writes_in(s.agent, spec.shared)) for s in seats)
     names = [s.name for s in seats]
     doubled = sorted({n for n in names if names.count(n) > 1})
     if doubled:
@@ -112,12 +117,16 @@ def _take(
     turn: int,
     at: datetime,
     seat: Seat,
+    agent: Agent,
     messages: Sequence[Message],
     span: trace.Span,
 ) -> Record:
-    """One turn, taken inside its span: the record of what the seat's agent said, or why not."""
+    """One turn, taken inside its span: the record of what the agent said, or why not.
+
+    `agent` is the seat's, as briefed for this turn.
+    """
     try:
-        result = seat.agent.run(messages, seat.participant.tools)
+        result = agent.run(messages, seat.participant.tools)
     except Exception as error:  # a participant's failure is a fact of the conversation
         reason = f"{type(error).__name__}: {error}"
         span.record_exception(error)
@@ -250,6 +259,10 @@ def run(
     be read back or one that can't be written is refused before any turn. The outcome counts the
     whole conversation; the moot's span, this run's turns.
 
+    With a shared folder, each agent is told at the start of its turn where it is and what's in it,
+    once it's there, and the turn's record says which of its files changed while the turn was taken
+    (`shared`). The folder is made before the first turn when a pod seat is given it to write in.
+
     Under `on_error: continue`, a participant whose turns fail `failures_in_a_row` times running
     loses its seat, and the others go on in the same order; with no one left, the moot stops.
     `load` loads each participant's agent: the command's tells a person's seat not to show the
@@ -264,6 +277,10 @@ def run(
     check_seats(seats)
     earlier = earlier_turns(spec, transcript)
     transcript.ready()
+    folder = spec.shared
+    if folder is not None and any(_writes_in(seat, folder) for seat in seats):
+        folder.mkdir(parents=True, exist_ok=True)  # OSError, before any turn, if it can't be
+    last = sharing.last_changed([(r.speaker, r.turn, r.shared) for r in earlier])
     if opened is not None:
         opened()
     if earlier and resumed is not None:
@@ -302,12 +319,25 @@ def run(
             }
             span = tracing.start(using, f"turn {turn}", said)
             with trace.use_span(span, end_on_exit=True):
+                agent, before_turn = seat.agent, {}
+                if folder is not None:
+                    before_turn = sharing.files_in(folder)
+                    if folder.is_dir():  # one that isn't there yet is nothing to tell of
+                        agent = sharing.briefed(agent, sharing.briefing(folder, last))
                 try:
-                    record = _take(spec, turn, at, seat, messages, span)
+                    record = _take(spec, turn, at, seat, agent, messages, span)
                 except StopRequested:
                     span.set_attribute("agent_entmoot.not_taken", True)
                     stopped_by = "request"
                     break
+                if folder is not None:
+                    changed = sharing.changes(before_turn, sharing.files_in(folder))
+                    if changed:
+                        record = replace(record, shared=changed)
+                        span.set_attribute(
+                            "agent_entmoot.shared_changed", [c["file"] for c in changed]
+                        )
+                        last = sharing.last_changed([(seat.name, turn, changed)], last)
                 in_a_row[seat.name] = 0 if record.ok else in_a_row[seat.name] + 1
                 cap = spec.failures_in_a_row
                 if spec.on_error == "continue" and not record.ok and in_a_row[seat.name] >= cap:
@@ -367,6 +397,14 @@ def run(
         unseated=tuple(unseated),
         resumed_after=before,
     )
+
+
+def _writes_in(seat: Seat, folder: Path) -> bool:
+    """Whether the seat was given the folder to write in."""
+    env = seat.agent.spec.options.get("env") or {}
+    if not isinstance(env, Mapping):
+        return False
+    return str(folder) in str(env.get(sharing.WRITE_FOLDERS, "")).split(os.pathsep)
 
 
 def check_seats(seats: Sequence[Seat]) -> None:

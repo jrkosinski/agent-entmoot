@@ -13,6 +13,10 @@ isn't written. The bench waits until the reset time the limit gives, or an hour 
 or gives one already past, and tries the same turn again. Stop ends the wait, and the turn is theirs
 again when the moot goes on; unticking the box ends it too, and the turn fails as it would have.
 
+The page shows the moot's shared folder: its files, and each turn's changes to them. A file is
+read through the bench, only from inside the folder and only as text, and the page renders
+Markdown and Mermaid diagrams with scripts it fetches when a file is first opened.
+
 The server listens on 127.0.0.1 only. Every call needs the token printed when it starts, and a Host
 of 127.0.0.1 or localhost, since a page from anywhere else could otherwise start a moot and spend
 its participants' usage. It runs one moot at a time; Stop takes effect once the turn in progress is
@@ -49,6 +53,7 @@ from opentelemetry import trace
 
 from .cli import CANNOT_RUN, _going_on, _summary, _writable
 from .moot import Seat, StopRequested, check_seats, earlier_turns, run, seats_for
+from .shared import files_in
 from .spec import MootSpec, read_moot
 from .tracing import exporting, started_in
 from .transcript import Record, Transcript
@@ -58,6 +63,7 @@ Event = dict[str, Any]
 PERSON = "human"
 PERSON_OPTIONS = frozenset({"show", "wait"})
 MAX_WAIT = 86_400  # seconds, as the terminal's: a day
+LARGEST_SHARED = 1_000_000  # bytes of a shared file the page is sent: a plan, not a dump
 KEEP_ALIVE = 15  # seconds between the event stream's comments when nothing happens
 TOKEN_HEADER = "X-Entmoot-Token"
 RETRY_EVERY = 3600  # seconds between tries at a usage limit that gives no reset time
@@ -157,6 +163,7 @@ def _plain(record: Record) -> Event:
     """A turn as the page gets it: the record's own field names."""
     data = asdict(record)
     data["actions"] = list(data["actions"])
+    data["shared"] = list(data["shared"])
     return data
 
 
@@ -243,6 +250,7 @@ class Bench:
         self._asked: _Asked | None = None
         self._gone: set[str] = set()
         self._shown = ""  # the moot on the page, by its file
+        self._folder: Path | None = None  # its shared folder, if it has one
         self._people: set[str] = set()  # who has a seat at the page in it
         self._queued: dict[tuple[str, str], list[str]] = {}  # by moot and person: kept across runs
         self._waiting_out = False  # whether a usage limit is waited out: the page's box
@@ -342,6 +350,7 @@ class Bench:
             "host": spec.host,
             "participants": participants,
             "transcript": str(transcript.path),
+            "shared": None if spec.shared is None else str(spec.shared),
         }
 
     def _queue_event(self, name: str) -> Event:
@@ -351,6 +360,7 @@ class Bench:
     def _show(self, about: Event) -> None:
         """Add the event that shows a moot, then its people's queues. The caller holds the lock."""
         self._shown = str(Path(about["path"]).resolve())
+        self._folder = Path(about["shared"]) if about.get("shared") else None
         self._people = {p["name"] for p in about["participants"] if p["person"]}
         self._emit(about)
         for name in sorted(self._people):
@@ -366,7 +376,13 @@ class Bench:
         refusal: str | None = None
         try:
             if path.endswith(".jsonl"):
-                event = {"kind": "transcript", "path": path, "turns": _read(Path(path))}
+                beside = Path(path).resolve().parent / "shared"  # where a moot's is, unless told
+                event = {
+                    "kind": "transcript",
+                    "path": path,
+                    "turns": _read(Path(path)),
+                    "shared": str(beside) if beside.is_dir() else None,
+                }
             else:
                 spec = read_moot(path)
                 transcript = Transcript(Path(path).parent / f"{spec.name}.jsonl")
@@ -394,8 +410,42 @@ class Bench:
                 self._afresh()
                 self._show(event)
             else:
+                beside_it = event.get("shared")
+                self._folder = Path(beside_it) if isinstance(beside_it, str) else None
                 self._afresh(event)
         return refusal
+
+    # The shared folder
+
+    def shared_files(self) -> Event | None:
+        """The shown moot's shared folder and its files, or None when it has none."""
+        with self._changed:
+            folder = self._folder
+        if folder is None:
+            return None
+        listed = [{"file": f, "size": size} for f, (_, size) in sorted(files_in(folder).items())]
+        return {"folder": str(folder), "files": listed}
+
+    def shared_file(self, file: str) -> tuple[int, Event]:
+        """A file of the shared folder as text, with the status to send.
+
+        404 for one that isn't a file inside the folder (a link, a path out of it), 413 for one too
+        big to show, 415 for one that isn't text.
+        """
+        with self._changed:
+            folder = self._folder
+        if folder is None or file not in files_in(folder):  # inside, not hidden, not a link
+            return 404, {"error": f"{file}: no such file in the shared folder"}
+        path = folder / file
+        try:
+            if path.stat().st_size > LARGEST_SHARED:
+                return 413, {"error": f"{file} is too big to show here"}
+            text = path.read_bytes().decode("utf-8")
+        except UnicodeDecodeError:
+            return 415, {"error": f"{file} isn't text"}
+        except OSError:  # gone since it was listed, or not ours to read
+            return 404, {"error": f"{file}: no such file in the shared folder"}
+        return 200, {"file": file, "text": text}
 
     # Running
 
@@ -693,7 +743,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(status, json.dumps(data).encode(), "application/json")
 
     def do_GET(self) -> None:
-        """The page, the stream of events it reads, and whether the usage-limit box is ticked."""
+        """The page, its events, the usage-limit box, and the shared folder's files."""
         url = urlsplit(self.path)
         token = parse_qs(url.query).get("token", [None])[0]
         if not self._allowed(token):
@@ -705,8 +755,22 @@ class _Handler(BaseHTTPRequestHandler):
             self._stream()
         elif url.path == "/limits":
             self._json(200, {"wait": self.server.bench.waiting_out_limits})
+        elif url.path == "/shared":
+            self._shared(parse_qs(url.query).get("file", [None])[0])
         else:
             self._json(404, {"error": "no such page"})
+
+    def _shared(self, file: str | None) -> None:
+        bench = self.server.bench
+        if file is None:
+            listing = bench.shared_files()
+            if listing is None:
+                self._json(404, {"error": "the moot shown has no shared folder"})
+            else:
+                self._json(200, listing)
+            return
+        status, data = bench.shared_file(file)
+        self._json(status, data)
 
     def _stream(self) -> None:
         self.send_response(200)

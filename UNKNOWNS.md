@@ -3,6 +3,21 @@
 What building this uncovered and didn't settle, by date. An entry leaves once a decision record or
 a change answers it.
 
+## 2026-12-23
+
+- **Changes are seen, not told.** A turn's `shared` comes from looking at the folder before the turn
+  and after it. A file a person or another program changes during the turn is put down to the turn,
+  and a file written and put back as it was isn't seen at all
+- **Only pods are given the folder.** A pod reached over HTTP and a Claude Code seat are told where
+  it is but not given it; whether they can write there is up to their own setup. A file server for
+  Claude Code seats, as the Beads item had it, isn't built
+- **The drawing comes from jsDelivr.** Offline, or if jsDelivr goes, a shared file shows as text. No
+  image in a Markdown file shows: one from elsewhere is blocked, and the bench serves none from the
+  folder
+- **Tried live, briefly.** One pod turn on Haiku wrote a file in a shared folder outside the pod's
+  repo and one inside it, each recorded as added; the page was driven in headless Chrome, light and
+  dark, with the scripts blocked once. A real conversation hasn't used the folder yet
+
 ## 2026-12-21
 
 - **The limit is known by its words.** A turn is waited out when its failure reads as Claude Code

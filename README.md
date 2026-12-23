@@ -81,6 +81,7 @@ stop:
 on_error: continue                # skip a failed turn; stop, the default, ends the moot there
 failures_in_a_row: 3              # under continue, a participant failing this many running is out
 cut_actions_at: 4000              # characters kept of each text in an action's input and result
+shared: shared                    # the seats' shared folder; ./shared when left out, false for none
 ```
 
 An unknown key is refused. `agent-entmoot check moot.yaml` loads every participant and says whether
@@ -181,6 +182,25 @@ instead. The person reads standard error and types on standard input, and both h
 terminal: `check` and `run` refuse a moot with a person in it when they aren't. Their name in the
 conversation is the agent's `name`, or the moot's `name:` for the participant.
 
+## The Shared Folder
+
+A conversation can only say things. A plan, a list or a diagram that several seats work on is better
+kept as a file and changed in place than rewritten turn after turn. `shared` names one folder for
+that, relative to the moot file; left out, it's `shared` beside it, and `false` turns it off.
+
+Each agent is told at the start of its turn, after its own instructions, where the folder is, which
+files are in it and who last changed each, and to say which files it wrote. A person isn't told:
+the bench shows them. A pod seat that starts its own server is given the folder to write in, added
+to the seat's `POD_WRITE_FOLDERS`, which context-pods reads, beside any folders the agent file names.
+The folder is made before the first turn when a pod seat is given it; otherwise it's used once it's
+there. A pod reached over HTTP has its own environment, out of reach from here, and a Claude Code
+seat is told of the folder but can write in it only if its own tools let it.
+
+Each turn's record lists what changed in the folder while it was taken: each file added, changed or
+removed. That's seen by looking at the folder before the turn and after it, not by asking the
+agent: a file a person changes meanwhile is put down to the turn too. Hidden files and links are
+left out.
+
 ## The Bench
 
 `agent-entmoot ui` serves the bench, a page on this machine for trying moots by hand. It loads a moot
@@ -211,14 +231,24 @@ again when the moot goes on; unticking the box ends it too, and the turn fails a
 The bench holds the box, so every page open on it shows the same, and it's off again when the bench
 starts. `run` at the terminal doesn't wait.
 
+Shared Files lists the folder of the moot shown, and each turn names the files it changed. A file
+opens in a viewer: Markdown is rendered, with any Mermaid diagrams in it drawn, a `.mmd` file is
+drawn as a diagram, and anything else shows as text. The bench sends a file only from inside the
+folder, only as text, and only up to a megabyte. The scripts that draw (marked, DOMPurify and
+Mermaid) are fetched from jsDelivr the first time a file needs them, each a pinned version checked
+against its hash; offline, a file shows as text. What the Markdown makes is cleaned before it's
+shown, diagrams are drawn in Mermaid's strict mode, and an image named from elsewhere isn't
+fetched, since agents wrote them. A diagram that can't be drawn shows its source, and the others
+in the file are still drawn.
+
 The server listens on 127.0.0.1 only, and every call needs the token in the address the command
 prints, and a Host of 127.0.0.1 or localhost: a page from anywhere else could otherwise start a
 moot and spend its participants' usage. It runs one moot at a time. Stop takes effect once the turn
 in progress is written, or at once while a person is being asked, whose turn is theirs again when
 the moot goes on. Ctrl-C at the command stops the moot the same way before it quits; a second one
 quits at once. The page is light or dark as the system is, until its button picks one. It's one file
-in the package, served by the standard library; the bench needs nothing the package doesn't already
-have.
+in the package, served by the standard library; apart from the scripts that draw shared files, the
+bench needs nothing the package doesn't already have.
 
 ## The Trace
 
@@ -257,8 +287,8 @@ that provider to do the sending.
 ## The Transcript
 
 One JSON object a line, one line a turn: the moot, the turn number, the time, the speaker, the text,
-the actions taken (tool, input, output), the model, the tokens, and the moot's trace id with the
-turn's span id. The trace fields use OpenTelemetry's names (`trace.id`, `span.id`,
+the actions taken (tool, input, output), what changed in the shared folder, the model, the tokens,
+and the moot's trace id with the turn's span id. The trace fields use OpenTelemetry's names (`trace.id`, `span.id`,
 `gen_ai.usage.input_tokens`), the same ones context pods write to their telemetry, so a reader can
 join the two by trace id. Unlike telemetry, the transcript holds the text; that's its purpose.
 

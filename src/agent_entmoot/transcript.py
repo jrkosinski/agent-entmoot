@@ -38,6 +38,7 @@ class Record:
     span_id: str = ""
     format: int = field(default=FORMAT)
     unseated: bool = False  # a failed turn that cost the speaker its seat
+    shared: tuple[dict[str, str], ...] = ()  # what changed in the shared folder during the turn
 
     def to_json(self) -> str:
         """The record as one JSON line, under OpenTelemetry's field names where it has them."""
@@ -45,6 +46,10 @@ class Record:
         data["actions"] = list(data["actions"])
         if not data["unseated"]:  # said only of the turn that cost a seat
             del data["unseated"]
+        if data["shared"]:  # said only of a turn that changed the shared folder
+            data["shared"] = list(data["shared"])
+        else:
+            del data["shared"]
         for own, otel in FIELD_NAMES.items():
             data[otel] = data.pop(own)
         return json.dumps(data, ensure_ascii=False, sort_keys=True)
@@ -57,6 +62,7 @@ class Record:
             if otel in data:
                 data[own] = data.pop(otel)
         data["actions"] = tuple(data.get("actions", ()))
+        data["shared"] = tuple(data.get("shared", ()))
         return cls(**data)
 
 
@@ -159,6 +165,9 @@ def render(records: Iterable[Record]) -> str:
                 f"{json.dumps(action.get('input'), ensure_ascii=False)} "
                 f"→ {json.dumps(action.get('output'), ensure_ascii=False)}"
             )
+        if t.shared:
+            files = ", ".join(f"`{c.get('file')}` {c.get('change')}" for c in t.shared)
+            out.extend(["", f"- Shared folder: {files}"])
         out.append("")
     tokens = sum(t.input_tokens + t.output_tokens for t in turns)
     failed = sum(1 for t in turns if not t.ok)
