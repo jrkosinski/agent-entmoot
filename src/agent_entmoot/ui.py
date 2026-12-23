@@ -173,6 +173,43 @@ def _plain(record: Record) -> Event:
     return data
 
 
+class _Rounds:
+    """The round each turn falls in, counted from who has spoken.
+
+    A seat that speaks again starts the next round, unless it's taking back the turn it just failed,
+    as a moot stopped on a failed turn gives it back. Seats that come and go change a round's length
+    with them.
+    """
+
+    def __init__(self) -> None:
+        self.round = 1
+        self._spoken: set[str] = set()
+        self._last: Record | None = None
+
+    def _starts(self, speaker: str) -> bool:
+        taken_back = self._last is not None and self._last.speaker == speaker and not self._last.ok
+        return speaker in self._spoken and not taken_back
+
+    def of(self, speaker: str) -> int:
+        """The round `speaker`'s next turn falls in."""
+        return self.round + 1 if self._starts(speaker) else self.round
+
+    def add(self, record: Record) -> int:
+        """Count the turn, and say its round."""
+        if self._starts(record.speaker):
+            self.round += 1
+            self._spoken = set()
+        self._spoken.add(record.speaker)
+        self._last = record
+        return self.round
+
+
+def _numbered(records: Iterable[Record], rounds: _Rounds | None = None) -> list[Event]:
+    """The turns as the page gets them, each with its round."""
+    counted = _Rounds() if rounds is None else rounds
+    return [{**_plain(r), "round": counted.add(r)} for r in records]
+
+
 def _order(text: str | None) -> Order | None:
     """The order named, None for the moot file's; ValueError for one there isn't."""
     for order in ORDERS:
@@ -288,6 +325,7 @@ class Bench:
         self._queued: dict[tuple[str, str], list[str]] = {}  # by moot and person: kept across runs
         self._waiting_out = False  # whether a usage limit is waited out: the page's box
         self._door: Door | None = None  # the running moot's, if it's open
+        self._rounds = _Rounds()  # the running moot's, for each turn and the next
         self._order: Order | None = None  # the running moot's order, and its file's
         self._file_order: Order | None = None
         self._switch_to: Order | None = None  # the order asked for, once the run in this one ends
@@ -449,7 +487,7 @@ class Bench:
                 event = {
                     "kind": "loaded",
                     **about,
-                    "turns": [_plain(r) for r in earlier],
+                    "turns": _numbered(earlier),
                     "going_on": _going_on(spec, transcript.path, earlier),
                 }
         except CANNOT_RUN as error:
@@ -557,6 +595,7 @@ class Bench:
             def opened() -> None:
                 seats = [Seat(p, agents[p.agent]) for p in held.participants]
                 with self._changed:
+                    self._rounds = _Rounds()  # counted again from the transcript
                     self._show(
                         {"kind": "opened", **self._about(held, path, transcript, seats, turns)}
                     )
@@ -573,7 +612,7 @@ class Bench:
                 self._emit(
                     {
                         "kind": "earlier",
-                        "turns": [_plain(r) for r in earlier],
+                        "turns": _numbered(earlier, self._rounds),
                         "avatars": _avatars(r.speaker for r in earlier),
                     }
                 )
@@ -655,14 +694,17 @@ class Bench:
         self._check_stopping()
         with self._changed:
             if self._door is None:  # an open moot's seats say what they're doing themselves
-                self._emit({"kind": "speaking", "name": name})
+                self._emit({"kind": "speaking", "name": name, "round": self._rounds.of(name)})
 
     def _doing(self, name: str, what: str) -> None:
         """What a seat of an open moot is doing: writing, looking again, quiet or dropped."""
         self._emit({"kind": "doing", "name": name, "what": what})
 
     def _turned(self, record: Record) -> None:
-        self._emit({"kind": "turn", "record": _plain(record)})
+        with self._changed:
+            self._emit(
+                {"kind": "turn", "record": {**_plain(record), "round": self._rounds.add(record)}}
+            )
         self._check_stopping()
 
     def _sleep(self, seconds: float) -> None:
@@ -850,15 +892,15 @@ class Bench:
 
 def _read(path: Path) -> list[Event]:
     """A transcript's turns, to read: each line must be one."""
-    turns = []
+    records = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
         try:
-            turns.append(_plain(Record.from_json(line)))
+            records.append(Record.from_json(line))
         except (ValueError, TypeError, KeyError, AttributeError) as error:
             raise ValueError(f"line {number} isn't a turn: {error}") from error
-    return turns
+    return _numbered(records)
 
 
 # The server

@@ -169,7 +169,7 @@ let chips = {};            // name -> its place in the row of seats
 let typed = {};            // a person's name -> the timer that ends their typing pulse
 let limit = null;          // the most turns the moot shown takes, earlier ones included
 let taken = 0;             // the last turn's number
-let seated = 0;            // how many seats it has, for its rounds
+let round = 1;             // the round of the turn being taken, or of the last one, as the bench counts
 let reading = false;       // whether a transcript is shown on its own, with no moot
 
 function status(text, bad) {
@@ -204,9 +204,7 @@ function setRunning(on) {
   count();
 }
 
-// Where the moot is: in round-robin its round, the one the next turn falls in while it runs, and
-// in either order its turns against the limit. A round is a turn for each seat there is now, which
-// is only roughly so after the seats changed or the moot was open for a while.
+// Where the moot is: in round-robin its round, and in either order its turns against the limit.
 function count() {
   const box = numberOf("turns");
   const most = !running && box > 0 ? box : limit;
@@ -214,10 +212,7 @@ function count() {
   if (reading) text = `${taken} turn${taken === 1 ? "" : "s"}`;
   else if (most) {
     text = `${taken} of ${most} turns`;
-    if (!open && seated) {
-      const turn = running && taken < most ? taken + 1 : Math.max(taken, 1);
-      text = `Round ${Math.ceil(turn / seated)} · ${text}`;
-    }
+    if (!open) text = `Round ${round} · ${text}`;
   }
   $("count").textContent = text;
 }
@@ -314,7 +309,7 @@ function clear() {
   $("who").textContent = "";
   $("speaking").textContent = "";
   writing = {};
-  limit = null; taken = 0; seated = 0; reading = false;
+  limit = null; taken = 0; round = 1; reading = false;
   count();
 }
 
@@ -343,7 +338,7 @@ function doing(event) {
 function showOpening(about) {
   $("path").value = about.path;
   open = about.order === "open";
-  limit = about.limit; seated = about.participants.length; reading = false; taken = 0; count();
+  limit = about.limit; round = 1; reading = false; taken = 0; count();
   const names = about.participants.map((p) => {
     const roles = [p.person ? "you" : null, p.name === about.president ? "president" : null,
                    p.name === about.scribe ? "scribe" : null].filter(Boolean);
@@ -365,7 +360,7 @@ function addTurn(record) {
   const img = face(record.speaker);
   if (img) head.append(img);
   head.append(el("span", null, `[${record.turn}]`), el("b", null, record.speaker));
-  if (record.turn > taken) { taken = record.turn; count(); }
+  if (record.turn > taken) { taken = record.turn; round = record.round || round; count(); }
   const meta = [];
   if (record.model) meta.push(record.model);
   if (record.input_tokens || record.output_tokens) meta.push(`${record.input_tokens} in, ${record.output_tokens} out`);
@@ -703,6 +698,7 @@ function handle(event) {
       break;
     case "speaking":
       $("speaking").textContent = `${event.name} is taking its turn…`;
+      if (event.round) { round = event.round; count(); }
       for (const [name, chip] of Object.entries(chips)) if (chip.classList.contains("thinking")) pulse(name, null);
       pulse(event.name, "thinking");  // and a person typing meanwhile keeps their pulse
       break;

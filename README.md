@@ -253,8 +253,8 @@ read, takes the turns and pace to override, and starts and stops the moot, showi
 taken: who's speaking, what they said, the model and tokens, and each action with its input and
 result. Start goes on from the transcript, as `run` does. Beside the title, the count says where the
 moot is: the turns taken of the most it takes, earlier turns included, and in round-robin the
-round, the one the next turn falls in while it runs. A round is a turn for each seat the moot has
-now, which is only roughly so once the seats have changed or the moot was open for a while.
+round of the turn being taken. A seat that speaks again starts the next round, unless it's taking
+back the turn it failed when the moot stopped.
 
 ```sh
 agent-entmoot ui examples/with-you/moot.yaml    # opens the page; --no-browser prints its address
