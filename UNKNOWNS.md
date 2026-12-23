@@ -8,12 +8,13 @@ a change answers it.
 - **Two copies of a pod asked at once can fail.** In the first live open moot, three seats on the
   personal-context pod asked at once and one failed with "Error executing tool ask", and two seats
   asked at once outside a moot failed the same way. Every concurrent ask after that worked, six of
-  six. It looks like a start-up race in context-pods; `on_error: continue` rides it out, since the
-  seat tries again
+  six. It looks like a start-up race in context-pods. Under `on_error: continue` the seat tries again
+  after ten seconds at least
 - **Who changed a shared file isn't known in an open moot.** A turn says what changed since the turn
   before. In the live run the scribe's names.md showed on the planner's and the critic's turns
-- **A seat can talk past the turn limit's end.** Replies in progress when the moot ends are dropped,
-  with their usage spent. With three or four pods that can be several calls
+- **Replies in progress when the moot ends are dropped,** with their usage spent. With three or four
+  pods that can be several calls. Their changes to the shared folder are only an event on the
+  moot's span
 - **Second looks cost a call each.** A busy conversation can double a seat's calls. The limit on
   looks keeps a reply from chasing the conversation forever, and the reply then goes in with
   messages its writer never read

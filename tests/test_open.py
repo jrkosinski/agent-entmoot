@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import itertools
 import threading
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -12,7 +14,7 @@ from typing import Any
 import pytest
 from agent_commons import Agent, AgentSpec, Capability, Message, Turn, Usage, agent_from
 
-from agent_entmoot import Record, Transcript, read_moot, run
+from agent_entmoot import Record, Transcript, open_order, read_moot, run
 from agent_entmoot.moot import StopRequested, seats_for
 from agent_entmoot.open_order import MOST_LOOKS, OPEN_NOTE, Door, keeps_quiet, second_look
 from agent_entmoot.roles import closes, note
@@ -20,6 +22,13 @@ from agent_entmoot.spec import MootSpecError, parse_moot
 from agent_entmoot.transcript import render
 
 WAIT = 5  # seconds a test's thread waits for another before it gives up
+
+
+@pytest.fixture(autouse=True)
+def _retry_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failed call tried again at once, unless a test sets the wait itself."""
+    monkeypatch.setattr(open_order, "RETRY_AFTER", 0.0)
+
 
 Reply = Callable[[AgentSpec, Sequence[Message]], str]
 
@@ -147,7 +156,7 @@ def test_a_role_must_be_one_of_the_participants(tmp_path: Path) -> None:
         seats_for(_open(scribe="cy", shared=str(tmp_path)), brains.load)
 
 
-@pytest.mark.parametrize("bad", [0, -1, True, "ten"])
+@pytest.mark.parametrize("bad", [0, -1, True, "ten", float("inf"), float("nan"), 1e300, 10**400])
 def test_minutes_are_a_number_above_zero(bad: object) -> None:
     with pytest.raises(MootSpecError, match=r"'stop\.minutes'"):
         _open(stop={"minutes": bad})
@@ -275,14 +284,27 @@ def test_every_seat_keeping_quiet_ends_the_moot(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "said",
-    ["", "  ", "PASS", "pass", "**PASS**", "Pass.", "PASS\n\n[1 turns, $0.00, 3s]", "\n[x]\n"],
+    [
+        "",
+        "  ",
+        "PASS",
+        "pass",
+        "**PASS**",
+        "Pass.",
+        "PASS\n\n[1 turns, $0.00, 3s]",
+        "`PASS`",
+        '"PASS"',
+        "PASS,",
+        "\u201cPASS\u201d",
+    ],
 )
 def test_quiet_is_nothing_or_the_word_alone(said: str) -> None:
     assert keeps_quiet(said)
 
 
 @pytest.mark.parametrize(
-    "said", ["PASS on that idea", "I pass", "No.", "[draft]\nPASS it on", "No.\n\n[1 turns]"]
+    "said",
+    ["PASS on that idea", "I pass", "No.", "[draft]\nPASS it on", "No.\n\n[1 turns]", "[Agreed]"],
 )
 def test_quiet_is_not_a_reply_that_says_more(said: str) -> None:
     assert not keeps_quiet(said)
@@ -496,23 +518,11 @@ def test_a_backend_asking_to_stop_stops_an_open_moot(tmp_path: Path) -> None:
 def test_an_open_moot_stops_at_its_minutes(tmp_path: Path) -> None:
     start = datetime(2026, 12, 23, 10, 0, tzinfo=UTC)
     clock = iter([start, *[start + timedelta(minutes=2)] * 1000])
-
-    def reply(spec: AgentSpec, messages: Sequence[Message]) -> str:
-        del spec, messages
-        threading.Event().wait(0.5)  # still writing when the time's up
-        return "too late"
-
-    doing: list[tuple[str, str]] = []
-    outcome, records = _run(
-        _open(stop={"minutes": 1}),
-        Brains(reply),
-        tmp_path,
-        now=lambda: next(clock),
-        doing=lambda n, w: doing.append((n, w)),
-    )
+    brains = Brains(always("Too late."))
+    outcome, records = _run(_open(stop={"minutes": 1}), brains, tmp_path, now=lambda: next(clock))
     assert records == []
+    assert brains.calls == []  # no call starts once the time's up
     assert outcome.stopped_by == "time"
-    assert ("ann", "dropped") in doing
 
 
 def test_a_person_comes_in_through_the_door(tmp_path: Path) -> None:
@@ -591,23 +601,19 @@ def test_an_open_moot_goes_on_from_its_transcript(tmp_path: Path) -> None:
     assert outcome.turns == 3
 
 
-def test_a_turn_says_what_changed_in_the_shared_folder_since_the_turn_before(
-    tmp_path: Path,
-) -> None:
+def test_a_quiet_seat_is_written_when_the_shared_folder_changed(tmp_path: Path) -> None:
     folder = tmp_path / "shared"
     folder.mkdir()
     (folder / "old.md").write_text("old\n", encoding="utf-8")
+
     ann_quiet = threading.Event()
 
     def reply(spec: AgentSpec, messages: Sequence[Message]) -> str:
-        if spec.name == "ann":
-            if len(messages) == 1:
-                (folder / "notes.md").write_text("# Notes\n", encoding="utf-8")
-                (folder / "old.md").unlink()
-            return "PASS"
-        if len(messages) == 1:
+        if spec.name == "ann" and len(messages) == 1:
+            (folder / "notes.md").write_text("# Notes\n", encoding="utf-8")
+            (folder / "old.md").unlink()
+        elif spec.name == "bob":  # quiet after ann, or the change would be on bob's turn
             assert ann_quiet.wait(WAIT)
-            return "bob here"
         return "PASS"
 
     def doing(name: str, what: str) -> None:
@@ -619,21 +625,55 @@ def test_a_turn_says_what_changed_in_the_shared_folder_since_the_turn_before(
     outcome, records = _run(spec, brains, tmp_path, doing=doing)
     assert [(r.speaker, r.text, r.shared) for r in records] == [
         (
-            "bob",
-            "bob here",
+            "ann",
+            "",
             ({"file": "notes.md", "change": "added"}, {"file": "old.md", "change": "removed"}),
         )
-    ]  # ann's doing, kept quiet: the turn after it says so
+    ]
+    assert len(brains.of("bob")) == 1  # a turn with no text is nothing new to read
     assert "scribe" in brains.of("ann")[0].instructions
     assert "The shared folder:" in brains.of("ann")[0].instructions
     assert "- old.md" in brains.of("ann")[0].instructions
     assert outcome.stopped_by == "quiet"
+
+
+def test_a_turn_says_what_changed_in_the_shared_folder_since_the_turn_before(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "shared"
+    folder.mkdir()
+    bob_writing = threading.Event()
+
+    def reply(spec: AgentSpec, messages: Sequence[Message]) -> str:
+        if spec.name == "ann":
+            if len(messages) == 1:
+                assert bob_writing.wait(WAIT)
+                return "Ann here."
+            return "PASS"
+        if len(messages) == 1:
+            (folder / "notes.md").write_text("# Notes\n", encoding="utf-8")
+            bob_writing.set()
+            assert ann_in.wait(WAIT)
+            return "PASS"
+        return "PASS"
+
+    ann_in = threading.Event()
+
+    def watch(record: Record) -> None:
+        if record.speaker == "ann":
+            ann_in.set()
+
+    brains = Brains(reply)
+    _, records = _run(_open(shared=str(folder)), brains, tmp_path, watch=watch)
+    assert [(r.speaker, r.text, r.shared) for r in records] == [
+        ("ann", "Ann here.", ({"file": "notes.md", "change": "added"},))
+    ]  # bob's doing, kept quiet after ann's turn showed it
     assert bob_after_turn_1(brains) == "- notes.md, last changed by turn 1"
 
 
 def bob_after_turn_1(brains: Brains) -> str:
-    """The line on notes.md ann was briefed with once bob's turn was in, if she was called again."""
-    later = [c for c in brains.of("ann") if any(m.speaker == "bob" for m in c.messages)]
+    """The line on notes.md bob was briefed with on its second look, once ann's turn was in."""
+    later = [c for c in brains.of("bob") if any(m.speaker == "ann" for m in c.messages)]
     return next(line for line in later[0].instructions.splitlines() if "notes.md" in line)
 
 
@@ -703,3 +743,91 @@ def test_the_command_refuses_an_open_moot_with_a_person(
 
     assert main(["run", str(_scripted_open(tmp_path, person=True))]) == 1
     assert "an open moot seats a person only at the bench: you" in capsys.readouterr().err
+
+
+# After the review
+
+
+def test_a_reply_done_just_after_stop_is_dropped(tmp_path: Path) -> None:
+    door = Door()
+
+    def reply(spec: AgentSpec, messages: Sequence[Message]) -> str:
+        del spec, messages
+        door.stop()  # Stop, as the reply is done: before the moot's own thread looks
+        return "Too late."
+
+    doing: list[tuple[str, str]] = []
+    brains = Brains(reply, people=("jo",))
+    outcome, records = _run(
+        _open(("ann", "jo")), brains, tmp_path, door=door, doing=lambda n, w: doing.append((n, w))
+    )
+    assert records == []
+    assert ("ann", "dropped") in doing
+    assert outcome.stopped_by == "request"
+
+
+def test_a_reply_done_just_after_the_time_is_up_is_dropped(tmp_path: Path) -> None:
+    start = datetime(2026, 12, 23, 10, 0, tzinfo=UTC)
+    late: list[bool] = []
+
+    def reply(spec: AgentSpec, messages: Sequence[Message]) -> str:
+        del spec, messages
+        late.append(True)  # the time's up as the reply is done
+        return "Too late."
+
+    outcome, records = _run(
+        _open(("ann",), stop={"minutes": 1}),
+        Brains(reply),
+        tmp_path,
+        now=lambda: start + timedelta(minutes=2 if late else 0),
+    )
+    assert records == []
+    assert outcome.stopped_by == "time"
+
+
+def test_a_resting_seat_does_not_hold_up_the_end(tmp_path: Path) -> None:
+    def reply(spec: AgentSpec, messages: Sequence[Message]) -> str:
+        if looking_again(spec):
+            return draft_in(spec)
+        if spec.name == "ann":
+            return "Ann here." if len(messages) == 1 else "PASS"
+        return "Goodbye." if any(m.speaker == "ann" for m in messages) else "PASS"
+
+    began = time.monotonic()
+    outcome, _ = _run(_open(pace=60, stop={"phrase": "Goodbye"}), Brains(reply), tmp_path)
+    assert outcome.stopped_by == "phrase"
+    assert time.monotonic() - began < WAIT  # ann rests a minute after posting, and isn't waited for
+
+
+def test_a_failed_call_waits_before_it_is_tried_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(open_order, "RETRY_AFTER", 0.3)
+    tried: list[float] = []
+
+    def reply(spec: AgentSpec, messages: Sequence[Message]) -> str:
+        del spec, messages
+        tried.append(time.monotonic())
+        raise RuntimeError("starting up")
+
+    _run(_open(("ann",), on_error="continue", failures_in_a_row=3), Brains(reply), tmp_path)
+    assert len(tried) == 3
+    assert all(b - a >= 0.3 for a, b in itertools.pairwise(tried))
+
+
+def test_a_message_handed_back_comes_out_first() -> None:
+    door = Door()
+    door.send("jo", "A")
+    door.send("jo", "B")
+    taken = door.take(0)
+    assert taken == ("jo", "A")
+    door.hand_back(taken)
+    assert door.left() == [("jo", "A"), ("jo", "B")]
+
+
+def test_a_person_who_left_is_not_waited_on(tmp_path: Path) -> None:
+    door = Door()
+    door.leave("jo")
+    brains = Brains(always("PASS"), people=("jo",))
+    outcome, _ = _run(_open(("ann", "jo")), brains, tmp_path, door=door)
+    assert outcome.stopped_by == "quiet"

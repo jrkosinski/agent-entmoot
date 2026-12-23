@@ -51,6 +51,7 @@ WHOLE_FAILURES = "'failures_in_a_row' must be a whole number, one or more"
 WHOLE_CHARACTERS = "'cut_actions_at' must be a whole number of characters, one or more"
 SHARED_FOLDER = "'shared' must be a folder's path, or false for no shared folder"
 DEFAULT_SHARED = "shared"  # beside the moot file
+MOST_MINUTES = 525_600.0 * 100  # a century: past that, a time limit is no limit
 
 KNOWN_KEYS = frozenset(
     {"name", "opening", "host", "participants", "order", "pace", "stop", "on_error"}
@@ -203,9 +204,13 @@ def _stop(value: object) -> Stop:
         phrase = _text(mapping, "phrase", "'stop'")
     minutes = mapping.get("minutes")
     if minutes is not None and (
-        isinstance(minutes, bool) or not isinstance(minutes, int | float) or not minutes > 0
+        isinstance(minutes, bool)
+        or not isinstance(minutes, int | float)
+        or not 0 < minutes <= MOST_MINUTES  # NaN fails it too
     ):
-        raise MootSpecError("'stop.minutes' must be a number of minutes above zero")
+        raise MootSpecError(
+            f"'stop.minutes' must be a number of minutes above zero, up to {MOST_MINUTES:.0f}"
+        )
     return Stop(turns=turns, phrase=phrase, minutes=None if minutes is None else float(minutes))
 
 

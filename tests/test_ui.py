@@ -1082,3 +1082,12 @@ def test_what_a_person_sends_as_an_open_moot_stops_is_kept_for_the_next_run(
     events = _until(bench, _over)
     assert all(t["speaker"] != "guest" for t in _turns(events))
     assert _queued(events) == ["Too late."]
+
+
+def test_leaving_an_open_moot_lets_it_end_quiet(bench: ui.Bench, open_with_you: Path) -> None:
+    bench.start(str(open_with_you))
+    _until(bench, lambda es: len(_turns(es)) >= 1)
+    assert bench.leave("guest") is None
+    events = _until(bench, _over)
+    assert events[-1]["kind"] == "ended"
+    assert "stopped by quiet" in events[-1]["summary"]

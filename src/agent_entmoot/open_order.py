@@ -11,7 +11,9 @@ said already. It's looked at again while more comes in, up to `MOST_LOOKS`, then
 stands. Each turn keeps how far its writer had read (`read`). A call in progress isn't cut short:
 that would spend the work and could keep a slow seat from ever posting.
 
-A reply of `QUIET` (or nothing) keeps the seat quiet, and isn't written. A person's message comes
+A reply of `QUIET` (or nothing) keeps the seat quiet, and isn't written unless the shared folder
+changed since the turn before: then it's a turn with no text and the changes. A failed call is
+tried again after the seat's rest, or `RETRY_AFTER` when that's longer. A person's message comes
 in through a `Door`, as soon as it's sent. Without a person, a conversation in which every seat
 keeps quiet has nothing more coming, and ends, `stopped_by: quiet`.
 
@@ -19,7 +21,8 @@ With seats writing at once, who changed a file in the shared folder can't be tol
 `shared` says what changed there since the turn before it, whoever changed it.
 
 Once the moot is ending (its turns, its phrase, its minutes, a failure under `on_error: stop`, every
-seat lost, or Stop), no call starts, and the replies in progress are waited for and dropped.
+seat lost, or Stop), no call starts, and the replies in progress are waited for and dropped. Every
+thread checks for Stop and the time limit before it posts, and a rest is cut short.
 """
 
 from __future__ import annotations
@@ -27,11 +30,12 @@ from __future__ import annotations
 import queue
 import re
 import threading
+import time
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from agent_commons import Agent, Message, Turn
 from opentelemetry import context as otel_context
@@ -44,7 +48,6 @@ from .moot import (
     Clock,
     Doing,
     Seat,
-    Sleeper,
     StoppedBy,
     StopRequested,
     Watcher,
@@ -55,9 +58,13 @@ from .spec import MootSpec
 from .transcript import FIELD_NAMES, Record, Transcript, kept
 
 QUIET = "PASS"
+QUIET_MARKS = "*_.!,;:`'\"\u201c\u201d\u2018\u2019 "  # what a model may put around the word
 TRAILER = re.compile(r"\[[^\[\]\n]*\]")  # a line a backend puts after the reply: a pod's cost
 MOST_LOOKS = 2  # second looks at one reply before it goes in as it stands
 TICK = 0.2  # seconds the moot's own thread waits for a person's message before it looks around
+RETRY_AFTER = 10.0  # seconds at least before a failed call is tried again: a pod may be starting
+
+Settled = Literal["posted", "quiet", "failed", "dropped"]  # how a seat's reply came out
 
 OPEN_NOTE = (
     "This conversation is open: there are no turns. Everyone reads the whole conversation and"
@@ -83,9 +90,9 @@ def keeps_quiet(text: str) -> bool:
     A bracketed line after it, which a pod adds with its cost, doesn't count.
     """
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    while lines and TRAILER.fullmatch(lines[-1]):
+    while len(lines) > 1 and TRAILER.fullmatch(lines[-1]):
         lines.pop()
-    said = " ".join(lines).strip("*_.!").strip()
+    said = " ".join(lines).strip(QUIET_MARKS).strip()
     return not said or said.upper() == QUIET
 
 
@@ -95,10 +102,29 @@ class Door:
     def __init__(self) -> None:
         self._inbox: queue.SimpleQueue[tuple[str, str]] = queue.SimpleQueue()
         self._stopped = threading.Event()
+        self._lock = threading.Lock()
+        self._back: list[tuple[str, str]] = []  # taken and handed back: they come out first
+        self._gone: set[str] = set()
 
     def send(self, name: str, text: str) -> None:
         """A person's message, to go in next."""
         self._inbox.put((name, text))
+
+    def hand_back(self, item: tuple[str, str]) -> None:
+        """A message taken that didn't go in, ahead of the ones sent after it."""
+        with self._lock:
+            self._back.append(item)
+
+    def leave(self, name: str) -> None:
+        """A person leaves: the moot no longer waits on them to say anything."""
+        with self._lock:
+            self._gone.add(name)
+
+    @property
+    def gone(self) -> frozenset[str]:
+        """Who has left."""
+        with self._lock:
+            return frozenset(self._gone)
 
     def stop(self) -> None:
         """Ask the moot to stop: no call starts after this."""
@@ -111,6 +137,9 @@ class Door:
 
     def take(self, timeout: float) -> tuple[str, str] | None:
         """The next message, waiting up to `timeout` for one; None when none came."""
+        with self._lock:
+            if self._back:
+                return self._back.pop(0)
         try:
             return self._inbox.get(timeout=timeout)
         except queue.Empty:
@@ -179,13 +208,13 @@ class _Room:
         self.most: int = given["most"]
         self.rest: float = given["rest"]
         self.now: Clock = given["now"]
-        self.sleep: Sleeper = given["sleep"]
         self.watch: Watcher | None = given["watch"]
         self.door: Door | None = given["door"]
         self.doing: Doing | None = given["doing"]
         self.using: trace.Tracer = given["using"]
         self.moot: trace.Span = given["moot"]
         self.last: dict[str, tuple[str, int]] = dict(given["last"])
+        self.began: datetime = given["began"]
         self.folder: Path | None = spec.shared
         self.lock = threading.Condition()
         self.messages = [Message(spec.host, spec.opening)]
@@ -213,6 +242,18 @@ class _Room:
 
     # Under the lock
 
+    def _stopping(self) -> bool:
+        """Whether the moot is ending, ended here if Stop has knocked or its time is up.
+
+        Every thread asks before it posts or starts a call, which means a reply done just after
+        either is dropped.
+        """
+        if self.ending is None and self.door is not None and self.door.stopped:
+            self._end("request")
+        elif self.ending is None and out_of_time(self.spec, self.began, self.now()):
+            self._end("time")
+        return self.ending is not None
+
     def _due(self, chair: _Chair) -> bool:
         name = chair.seat.name
         return any(m.speaker != name for m in self.messages[chair.read :])
@@ -225,6 +266,10 @@ class _Room:
     def _tell(self, name: str, what: str) -> None:
         if self.doing is not None:
             self.doing(name, what)
+
+    def _folder_changed(self) -> bool:
+        """Whether the shared folder changed since the turn before."""
+        return self.folder is not None and sharing.files_in(self.folder) != self.claimed
 
     def _changed(self) -> tuple[sharing.Change, ...]:
         """The shared folder's changes since the turn before."""
@@ -291,15 +336,17 @@ class _Room:
                     while self.ending is None and not self._due(chair):
                         self.lock.wait()
                     chair.waiting = False
-                    if self.ending is not None:
+                    if self._stopping():
                         return
                     seen = list(self.messages)
                     turns = list(self.turn_of)
-                written = self._reply(chair, seen, turns)
+                came_of_it = self._reply(chair, seen, turns)
                 if chair.gone or self.ending is not None:
                     return
-                if written and self.rest > 0:
-                    self.sleep(self.rest)
+                if came_of_it == "failed":
+                    self._rest(max(self.rest, RETRY_AFTER))
+                elif came_of_it == "posted":
+                    self._rest(self.rest)
         except StopRequested:
             with self.lock:
                 self._end("request")
@@ -314,6 +361,13 @@ class _Room:
                 self.lock.notify_all()
             otel_context.detach(token)
 
+    def _rest(self, seconds: float) -> None:
+        """Wait `seconds`, or until the moot ends."""
+        end = time.monotonic() + seconds
+        with self.lock:
+            while not self._stopping() and (left := end - time.monotonic()) > 0:
+                self.lock.wait(min(left, TICK))
+
     def _agent(self, seat: Seat, *more: str) -> Agent:
         agent = seat.agent
         job = roles.note(self.spec, seat.name)
@@ -327,11 +381,8 @@ class _Room:
     def _call(self, seat: Seat, messages: Sequence[Message], *more: str) -> Turn:
         return self._agent(seat, *more).run(messages, seat.participant.tools)
 
-    def _reply(self, chair: _Chair, seen: list[Message], turns: list[int]) -> bool:
-        """Write a reply to what the seat has seen, look again while others post, and settle it.
-
-        True when a turn was written.
-        """
+    def _reply(self, chair: _Chair, seen: list[Message], turns: list[int]) -> Settled:
+        """Write a reply to what the seat has seen, look again while others post, and settle it."""
         seat = chair.seat
         name = seat.name
         span = tracing.start(self.using, "reply", {"agent_entmoot.speaker": name})
@@ -346,15 +397,15 @@ class _Room:
                 reason = f"{type(error).__name__}: {error}"
                 span.record_exception(error)
                 span.set_status(Status(StatusCode.ERROR, reason))
-                with self.lock:  # unread still: it tries again after its rest
-                    if self.ending is not None:
+                with self.lock:  # unread still: it tries again after a while
+                    if self._stopping():
                         return self._dropped(name, span)
                     self._post(chair, seat, span, text="", ok=False, error=reason, read=turns[-1])
-                return True
+                return "failed"
             looks = 0
             while True:
                 with self.lock:
-                    if self.ending is not None:
+                    if self._stopping():
                         return self._dropped(name, span)
                     came = [m for m in self.messages[len(seen) :] if m.speaker != name]
                     if not came or looks >= MOST_LOOKS or keeps_quiet(draft.text):
@@ -382,11 +433,11 @@ class _Room:
         with self.lock:
             self._tell(name, what)
 
-    def _dropped(self, name: str, span: trace.Span) -> bool:
+    def _dropped(self, name: str, span: trace.Span) -> Settled:
         span.update_name("dropped")
         span.set_attribute("agent_entmoot.dropped", True)
         self._tell(name, "dropped")
-        return False
+        return "dropped"
 
     def _settle(
         self,
@@ -395,15 +446,17 @@ class _Room:
         draft: _Draft,
         seen: list[Message],
         turns: list[int],
-    ) -> bool:
+    ) -> Settled:
         """Post the reply, or keep quiet; the caller holds the lock."""
         name = chair.seat.name
         chair.read = len(seen)
-        if keeps_quiet(draft.text):
-            span.update_name("quiet")
-            span.set_attribute("agent_entmoot.quiet", True)
+        quiet = keeps_quiet(draft.text)
+        if quiet:
             self._tell(name, "quiet")
-            return False
+            if not self._folder_changed():
+                span.update_name("quiet")
+                span.set_attribute("agent_entmoot.quiet", True)
+                return "quiet"
         if draft.model:
             span.set_attribute(FIELD_NAMES["model"], draft.model)
         span.set_attribute(FIELD_NAMES["input_tokens"], draft.input_tokens)
@@ -412,20 +465,20 @@ class _Room:
             chair,
             chair.seat,
             span,
-            text=draft.text,
+            text="" if quiet else draft.text,
             actions=tuple(draft.actions),
             model=draft.model,
             input_tokens=draft.input_tokens,
             output_tokens=draft.output_tokens,
             read=turns[-1],
         )
-        return True
+        return "posted"
 
     # The moot's own thread
 
     def _quiet(self) -> bool:
         """Whether nothing more can come: every seat left waits, with nothing new, and no person."""
-        if self.people and self.door is not None:
+        if self.door is not None and self.people - self.door.gone:
             return False
         live = [c for c in self.chairs if not c.gone]
         return bool(live) and all(c.waiting and not self._due(c) for c in live)
@@ -439,7 +492,7 @@ class _Room:
         with trace.use_span(span, end_on_exit=True):
             self._post(None, seat, span, text=text, model=sharing.PERSON)
 
-    def hold(self, began: datetime) -> Held:
+    def hold(self) -> Held:
         """Start every seat's thread, let people in, and see the moot to its end."""
         context = trace.set_span_in_context(self.moot)
         threads = [
@@ -458,34 +511,36 @@ class _Room:
         try:
             while True:
                 with self.lock:
-                    if self._over(began):
+                    if self._over():
                         break
                     if self.door is None:
                         self.lock.wait(TICK)
                 if self.door is not None and (sent := self.door.take(TICK)) is not None:
                     with self.lock:
-                        if self.ending is None and not self.door.stopped:
+                        if not self._stopping():
                             self._person(*sent)
                         else:
-                            self.door.send(*sent)  # back, for the bench to keep
+                            self.door.hand_back(sent)  # for the bench to keep
         finally:
             with self.lock:
                 self._end("request")  # unless it's ending already, for its own reason
             for thread in threads:
                 thread.join()
+            unwritten = self._changed()  # a dropped reply's, say: the moot's span names them
+            if unwritten:
+                self.moot.add_event(
+                    "agent_entmoot.shared_unwritten",
+                    {"agent_entmoot.shared_changed": [c["file"] for c in unwritten]},
+                )
         if self.crash is not None:
             raise self.crash
         return Held(self.turn, self.failed, self.ending or "request", self.unseated)
 
-    def _over(self, began: datetime) -> bool:
+    def _over(self) -> bool:
         """Whether the moot is ending, ended here if it's quiet, stopped or out of time."""
         if self.ending is None and self._quiet():
             self._end("quiet")
-        elif self.ending is None and self.door is not None and self.door.stopped:
-            self._end("request")
-        elif self.ending is None and out_of_time(self.spec, began, self.now()):
-            self._end("time")
-        return self.ending is not None
+        return self._stopping()
 
 
 def converse(
@@ -497,7 +552,6 @@ def converse(
     most: int,
     rest: float,
     now: Clock,
-    sleep: Sleeper,
     watch: Watcher | None,
     door: Door | None,
     doing: Doing | None,
@@ -520,15 +574,15 @@ def converse(
         most=most,
         rest=rest,
         now=now,
-        sleep=sleep,
         watch=watch,
         door=door,
         doing=doing,
         using=using,
         moot=moot,
         last=last,
+        began=began,
     )
-    return room.hold(began)
+    return room.hold()
 
 
 __all__ = ["MOST_LOOKS", "OPEN_NOTE", "QUIET", "Door", "Held", "converse", "keeps_quiet"]

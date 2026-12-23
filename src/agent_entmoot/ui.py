@@ -710,6 +710,8 @@ class Bench:
             if not self._running:
                 return "no moot is running"
             self._gone.add(name)
+            if self._door is not None:  # an open moot stops waiting on them
+                self._door.leave(name)
             if (self._shown, name) in self._queued:
                 self._emit(self._queue_event(name))  # kept for the next run, and said so
             asked = self._asked

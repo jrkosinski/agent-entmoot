@@ -138,8 +138,9 @@ Both are optional, a role must name one of the seats, and a scribe needs a share
 `order: open` drops the turns. Every seat replies to the opening at once, and each reply goes into
 the transcript as soon as it's done, numbered in the order they go in. A seat that has posted, or
 kept quiet, waits until someone else posts, then reads the whole conversation and replies again.
-A seat keeps quiet by replying `PASS` (a bracketed line after it, as a pod adds with its cost, is
-fine). Quiet isn't written, and a waiting seat makes no call. Each seat is told the conversation is
+A seat keeps quiet by replying `PASS` (in quotes or backticks, or with a bracketed line after it,
+as a pod adds with its cost, is fine). Quiet isn't written unless the shared folder has changed
+since the turn before: then it's a turn with no text and the changes. A waiting seat makes no call. Each seat is told the conversation is
 open, after its own instructions and its role.
 
 Replies cross. When a seat's reply is ready and someone else has posted since it last read, it gets
@@ -148,14 +149,17 @@ That's repeated while more comes in, up to a small limit, and then the reply goe
 Each turn keeps how far its writer had read, as `read`. A call in progress is never cut short.
 
 The pace is a seat's rest after it posts. A failed call is written as a failed turn, and the seat
-tries again after its rest; `on_error` and `failures_in_a_row` work as they do in turn. The run
+tries again after its rest, or ten seconds when that's longer, which gives a pod that's starting
+time to start; `on_error` and `failures_in_a_row` work as they do in turn. The run
 ends at the turn limit, the phrase, its minutes, a failure under `stop`, every seat lost, Stop, or
 quiet: with no person in the moot, a conversation in which every seat keeps quiet has nothing more
-coming. Once it's ending no call starts, and the replies in progress are waited for and dropped.
+coming. Once it's ending no call starts, and the replies in progress are waited for and dropped,
+as is a reply done after Stop or the time limit. A rest is cut short.
 
 With seats writing at once, who changed a file in the shared folder can't be told. In an open moot
 a turn's `shared` says what changed there since the turn before, and the briefing gives only the
-turn a file was last changed by.
+turn a file was last changed by. Changes no turn showed, a dropped reply's, are an event on the
+moot's span.
 
 Seats think at once, which uses a usage limit about as many times faster as there are seats. A
 person takes a seat in an open moot only at the bench: `run` refuses one.
@@ -284,7 +288,8 @@ in the file are still drawn.
 An open moot shows which seats are writing, or looking again at a reply others crossed. A person's
 message goes in as soon as it's sent, with no turn to wait for and no countdown; what they send
 before the moot starts goes in when it does. Stop takes effect once the replies in progress are
-done, and drops them; a message sent as it stops is kept for the next run.
+done, and drops them; a message sent as it stops is kept for the next run, in the order it was
+sent. Leave stops the moot waiting on the person, and it can end quiet.
 
 The server listens on 127.0.0.1 only, and every call needs the token in the address the command
 prints, and a Host of 127.0.0.1 or localhost: a page from anywhere else could otherwise start a
