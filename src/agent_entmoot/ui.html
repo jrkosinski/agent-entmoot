@@ -39,12 +39,13 @@
   #status.bad { color: var(--warn); }
   main { max-width: 880px; margin: 0 auto; padding: 16px 16px 280px; }
   .who { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
-  /* Avatars: drawn small by the bench, scaled up here without smoothing. */
+  /* Avatars: shown at the size the bench drew them, pixel for pixel, and at half beside a turn,
+     smoothed, since dropping alternate pixels would lose the outline and the eyes. */
   .face { image-rendering: pixelated; border-radius: 8px; background: var(--line); flex: none; }
   #roster { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-  .chip { display: flex; gap: 6px; align-items: center; font-size: 13px; padding: 3px 10px 3px 3px;
+  .chip { display: flex; gap: 8px; align-items: center; font-size: 13px; padding: 3px 10px 3px 3px;
           border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
-  .chip .face { width: 40px; height: 40px; }
+  .chip .face { width: 48px; height: 48px; }
   /* Slow while its agent is thinking; twice as fast while someone types. */
   .chip.thinking .face { animation: pulse 1.6s ease-in-out infinite; }
   .chip.typing .face { animation: pulse .8s ease-in-out infinite; }
@@ -55,7 +56,7 @@
   }
   .turn { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
   .turn .head { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
-  .turn .head .face { width: 28px; height: 28px; }
+  .turn .head .face { width: 24px; height: 24px; image-rendering: auto; }
   .turn .head b { color: var(--ink); font-size: 14px; }
   .turn .text { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
   .turn.person { background: var(--you); }
@@ -651,7 +652,7 @@ function handle(event) {
       addTurn(event.record);
       break;
     case "doing": doing(event); break;
-    case "limited": pulse(event.name, null); limited(event); break;
+    case "limited": limited(event); break;  // the turn is still theirs: it pulses on through the wait
     case "limits": $("limits").checked = event.wait; break;
     case "asking": asked(event); break;
     case "answered": answered(event); break;

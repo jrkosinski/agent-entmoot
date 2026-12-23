@@ -173,9 +173,9 @@ def _plain(record: Record) -> Event:
     return data
 
 
-def _avatars(names: Iterable[str]) -> dict[str, str]:
-    """Each name's avatar, as the page takes it."""
-    return {name: avatars.data_uri(name) for name in names}
+def _avatars(names: Iterable[object]) -> dict[str, str]:
+    """Each name's avatar, as the page takes it. A speaker that isn't a name gets none."""
+    return {name: avatars.data_uri(name) for name in names if isinstance(name, str)}
 
 
 class _AtThePage:
@@ -399,7 +399,7 @@ class Bench:
                     "path": path,
                     "turns": turns,
                     "shared": str(beside) if beside.is_dir() else None,
-                    "avatars": _avatars(sorted({t["speaker"] for t in turns})),
+                    "avatars": _avatars(t["speaker"] for t in turns),
                 }
             else:
                 spec = read_moot(path)
@@ -521,7 +521,7 @@ class Bench:
                     {
                         "kind": "earlier",
                         "turns": [_plain(r) for r in earlier],
-                        "avatars": _avatars(sorted({r.speaker for r in earlier})),
+                        "avatars": _avatars(r.speaker for r in earlier),
                     }
                 )
 

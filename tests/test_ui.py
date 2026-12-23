@@ -165,6 +165,21 @@ def test_opening_a_transcript_gives_its_speakers_avatars(bench: ui.Bench, hello_
     assert opened["avatars"]["greeter"] == avatars.data_uri("greeter")
 
 
+def test_a_transcript_whose_speaker_is_not_a_name_still_opens(
+    bench: ui.Bench, tmp_path: Path
+) -> None:
+    transcript = _write(
+        tmp_path / "odd.jsonl",
+        '{"moot": "m", "turn": 1, "at": "x", "speaker": null, "text": "hi"}\n'
+        '{"moot": "m", "turn": 2, "at": "x", "speaker": 7, "text": "hey"}\n'
+        '{"moot": "m", "turn": 3, "at": "x", "speaker": "ann", "text": "yo"}\n',
+    )
+    assert bench.load(str(transcript)) is None
+    opened = _events(bench)[-1]
+    assert [t["text"] for t in opened["turns"]] == ["hi", "hey", "yo"]
+    assert set(opened["avatars"]) == {"ann"}
+
+
 def test_loading_refuses_a_moot_that_cannot_run(bench: ui.Bench, tmp_path: Path) -> None:
     moot = _write(
         tmp_path / "moot.yaml",

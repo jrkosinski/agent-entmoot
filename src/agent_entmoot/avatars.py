@@ -15,7 +15,7 @@ import zlib
 from dataclasses import dataclass
 from functools import cache
 
-SIZE = 48  # pixels a side; the page scales it up without smoothing
+SIZE = 48  # pixels a side; the page shows it at this size, and at half beside a turn
 
 # Each set is (base, shade, light). Hair and eyes share one, so a face's colors agree.
 HAIRS = (
