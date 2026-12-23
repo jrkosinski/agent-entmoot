@@ -9,6 +9,7 @@ its GitHub release notes.
 
 ### Added
 
+- The bench's tab icon: two speech bubbles in its greens
 - The bench's count: beside the title, the turns a moot has taken of the most it takes, and in
   round-robin the round it's on
 - The bench's Order: the order a run takes, over the moot file's, and switched during a run. An
