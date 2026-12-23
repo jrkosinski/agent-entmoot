@@ -19,7 +19,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from agent_entmoot import moot, ui
+from agent_entmoot import avatars, moot, ui
 from agent_entmoot.cli import main
 from agent_entmoot.transcript import Record
 
@@ -119,6 +119,65 @@ def test_loading_a_moot_shows_the_turns_its_transcript_holds(
     loaded = _events(bench)[-1]
     assert [t["speaker"] for t in loaded["turns"]][:3] == ["greeter", "skeptic", "bard"]
     assert "ended at its phrase" in loaded["going_on"]
+
+
+def test_loading_a_moot_gives_every_seat_and_the_host_an_avatar(
+    bench: ui.Bench, with_you: Path
+) -> None:
+    bench.load(str(with_you))
+    (loaded,) = _events(bench)
+    assert set(loaded["avatars"]) == {"builder", "skeptic", "guest", "host"}
+    assert loaded["avatars"]["builder"] == avatars.data_uri("builder")
+
+
+def test_a_loaded_moot_gives_its_earlier_speakers_avatars(
+    bench: ui.Bench, hello_copy: Path
+) -> None:
+    bench.start(str(hello_copy))
+    _until(bench, _over)
+    bench.join(5)
+    bench.load(str(hello_copy))
+    loaded = _events(bench)[-1]
+    assert {t["speaker"] for t in loaded["turns"]} <= set(loaded["avatars"])
+
+
+def test_a_run_going_on_gives_its_earlier_speakers_avatars(bench: ui.Bench, with_you: Path) -> None:
+    bench.start(str(with_you), pace=30)
+    _until(bench, lambda es: len(_turns(es)) == 1)
+    bench.stop()
+    _until(bench, _over)
+    bench.join(5)
+    bench.start(str(with_you), turns=1)
+    events = _until(bench, lambda es: "earlier" in _kinds(es))
+    (earlier,) = [e for e in events if e["kind"] == "earlier"]
+    assert {t["speaker"] for t in earlier["turns"]} == set(earlier["avatars"])
+    bench.stop()
+    _until(bench, _over)
+
+
+def test_opening_a_transcript_gives_its_speakers_avatars(bench: ui.Bench, hello_copy: Path) -> None:
+    bench.start(str(hello_copy))
+    _until(bench, _over)
+    bench.join(5)
+    bench.load(str(hello_copy.parent / "hello.jsonl"))
+    opened = _events(bench)[-1]
+    assert set(opened["avatars"]) == {t["speaker"] for t in opened["turns"]}
+    assert opened["avatars"]["greeter"] == avatars.data_uri("greeter")
+
+
+def test_a_transcript_whose_speaker_is_not_a_name_still_opens(
+    bench: ui.Bench, tmp_path: Path
+) -> None:
+    transcript = _write(
+        tmp_path / "odd.jsonl",
+        '{"moot": "m", "turn": 1, "at": "x", "speaker": null, "text": "hi"}\n'
+        '{"moot": "m", "turn": 2, "at": "x", "speaker": 7, "text": "hey"}\n'
+        '{"moot": "m", "turn": 3, "at": "x", "speaker": "ann", "text": "yo"}\n',
+    )
+    assert bench.load(str(transcript)) is None
+    opened = _events(bench)[-1]
+    assert [t["text"] for t in opened["turns"]] == ["hi", "hey", "yo"]
+    assert set(opened["avatars"]) == {"ann"}
 
 
 def test_loading_refuses_a_moot_that_cannot_run(bench: ui.Bench, tmp_path: Path) -> None:
