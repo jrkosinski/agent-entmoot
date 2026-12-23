@@ -27,6 +27,8 @@
   header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line);
            padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   header h1 { font-size: 16px; margin: 0 12px 0 0; }
+  #count { font-size: 14px; margin-right: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #count:empty { display: none; }
   input, textarea, button, select { font: inherit; color: inherit; }
   select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
   input[type=text] { flex: 1 1 200px; min-width: 160px; }
@@ -115,6 +117,7 @@
 <body>
 <header>
   <h1>Agent Entmoot</h1>
+  <b id="count" title="The round the moot is on, and the turns taken of the most it takes"></b>
   <input type="text" id="path" placeholder="A moot file, or a transcript (.jsonl) to read" spellcheck="false">
   <button id="load">Load</button>
   <label>Turns <input type="number" id="turns" min="1" placeholder="moot's"></label>
@@ -164,6 +167,10 @@ let writing = {};          // in an open moot, name -> what that seat is doing
 let faces = {};            // name -> its avatar, as the bench drew it
 let chips = {};            // name -> its place in the row of seats
 let typed = {};            // a person's name -> the timer that ends their typing pulse
+let limit = null;          // the most turns the moot shown takes, earlier ones included
+let taken = 0;             // the last turn's number
+let seated = 0;            // how many seats it has, for its rounds
+let reading = false;       // whether a transcript is shown on its own, with no moot
 
 function status(text, bad) {
   $("status").textContent = text || "";
@@ -194,6 +201,25 @@ function setRunning(on) {
   $("stop").disabled = !on;
   for (const seat of Object.values(seats)) seat.leave.disabled = !on;
   if (!on) { $("speaking").textContent = ""; writing = {}; stillAll(); }
+  count();
+}
+
+// Where the moot is: in round-robin its round, the one the next turn falls in while it runs, and
+// in either order its turns against the limit. A round is a turn for each seat there is now, which
+// is only roughly so after the seats changed or the moot was open for a while.
+function count() {
+  const box = numberOf("turns");
+  const most = !running && box > 0 ? box : limit;
+  let text = "";
+  if (reading) text = `${taken} turn${taken === 1 ? "" : "s"}`;
+  else if (most) {
+    text = `${taken} of ${most} turns`;
+    if (!open && seated) {
+      const turn = running && taken < most ? taken + 1 : Math.max(taken, 1);
+      text = `Round ${Math.ceil(turn / seated)} · ${text}`;
+    }
+  }
+  $("count").textContent = text;
 }
 
 function numberOf(id) {
@@ -212,6 +238,7 @@ $("start").onclick = () => {
 // During a run, a new order switches the moot to it; before one, it goes with Start.
 $("order").onchange = () => { if (running) call("/switch", {order: $("order").value || null}); };
 $("stop").onclick = () => call("/stop");
+$("turns").oninput = count;  // before a run, the count is against the turns it will take
 
 // The box for usage limits: the bench holds it, and tells every page when it changes.
 $("limits").onchange = () => call("/limits", {wait: $("limits").checked});
@@ -287,6 +314,8 @@ function clear() {
   $("who").textContent = "";
   $("speaking").textContent = "";
   writing = {};
+  limit = null; taken = 0; seated = 0; reading = false;
+  count();
 }
 
 // Who's writing in an open moot, as one line: "ann and bob are writing; cy is looking again."
@@ -314,6 +343,7 @@ function doing(event) {
 function showOpening(about) {
   $("path").value = about.path;
   open = about.order === "open";
+  limit = about.limit; seated = about.participants.length; reading = false; taken = 0; count();
   const names = about.participants.map((p) => {
     const roles = [p.person ? "you" : null, p.name === about.president ? "president" : null,
                    p.name === about.scribe ? "scribe" : null].filter(Boolean);
@@ -335,6 +365,7 @@ function addTurn(record) {
   const img = face(record.speaker);
   if (img) head.append(img);
   head.append(el("span", null, `[${record.turn}]`), el("b", null, record.speaker));
+  if (record.turn > taken) { taken = record.turn; count(); }
   const meta = [];
   if (record.model) meta.push(record.model);
   if (record.input_tokens || record.output_tokens) meta.push(`${record.input_tokens} in, ${record.output_tokens} out`);
@@ -658,6 +689,7 @@ function handle(event) {
       roster(Object.keys(event.avatars || {}));
       $("path").value = event.path;
       persons = new Set(); buildSeats([]);
+      limit = null; taken = 0; reading = true; count();
       $("who").textContent = `Reading ${event.path}`;
       for (const record of event.turns) addTurn(record);
       status(`${event.turns.length} turns.`);

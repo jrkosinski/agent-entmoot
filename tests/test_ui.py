@@ -285,6 +285,41 @@ def test_start_takes_an_order_over_the_moot_files(bench: ui.Bench, with_you: Pat
     assert with_you.read_text(encoding="utf-8") == written  # the run's, not the file's
 
 
+# The turn limit, for the count of rounds and turns the page keeps
+
+
+def test_a_loaded_moot_says_its_turn_limit(bench: ui.Bench, with_you: Path) -> None:
+    assert bench.load(str(with_you)) is None
+    (loaded,) = _events(bench)
+    assert loaded["limit"] == 6
+
+
+def test_a_run_says_its_own_turn_limit(bench: ui.Bench, with_you: Path) -> None:
+    assert bench.start(str(with_you), turns=4, pace=30) is None
+    (opened,) = _opened(_until(bench, lambda es: bool(_opened(es))))
+    assert opened["limit"] == 4  # the Turns box's, over the moot file's
+    bench.stop()
+    _until(bench, _over)
+
+
+def test_a_run_without_a_turn_count_says_the_moot_files(bench: ui.Bench, with_you: Path) -> None:
+    assert bench.start(str(with_you), pace=30) is None
+    (opened,) = _opened(_until(bench, lambda es: bool(_opened(es))))
+    assert opened["limit"] == 6
+    bench.stop()
+    _until(bench, _over)
+
+
+def test_a_switch_keeps_the_runs_turn_limit(bench: ui.Bench, with_you: Path) -> None:
+    bench.start(str(with_you), turns=5, pace=30)
+    _until(bench, lambda es: len(_turns(es)) == 1)
+    assert bench.switch("open") is None
+    events = _until(bench, lambda es: "switched" in _kinds(es))
+    assert [e["limit"] for e in _opened(events)] == [5]
+    bench.stop()
+    _until(bench, _over)
+
+
 def test_start_refuses_an_order_it_does_not_know(bench: ui.Bench, with_you: Path) -> None:
     assert bench.start(str(with_you), order="loud") == "order is round-robin or open"
     assert not bench.running

@@ -369,9 +369,18 @@ class Bench:
         return agent_from(agent.spec, using=_Announced(agent.backend, self))
 
     def _about(
-        self, spec: MootSpec, path: str, transcript: Transcript, seats: Sequence[Seat]
+        self,
+        spec: MootSpec,
+        path: str,
+        transcript: Transcript,
+        seats: Sequence[Seat],
+        limit: int | None = None,
     ) -> Event:
-        """The moot as the page shows it before its turns."""
+        """The moot as the page shows it before its turns.
+
+        `limit` is the run's turn limit, when the run has its own; the page counts the turns and
+        rounds against it.
+        """
         participants: list[Event] = []
         for seat in seats:
             shown: Event = {"name": seat.name, "person": seat.agent.spec.backend == PERSON}
@@ -389,6 +398,7 @@ class Bench:
             "transcript": str(transcript.path),
             "shared": None if spec.shared is None else str(spec.shared),
             "order": spec.order,
+            "limit": spec.stop.turns if limit is None else limit,
             "president": spec.president,
             "scribe": spec.scribe,
             "avatars": _avatars([spec.host, *(seat.name for seat in seats)]),
@@ -547,7 +557,9 @@ class Bench:
             def opened() -> None:
                 seats = [Seat(p, agents[p.agent]) for p in held.participants]
                 with self._changed:
-                    self._show({"kind": "opened", **self._about(held, path, transcript, seats)})
+                    self._show(
+                        {"kind": "opened", **self._about(held, path, transcript, seats, turns)}
+                    )
                     if door is not None:  # what was sent before it started goes in now
                         for name in sorted(self._people):
                             queued = self._queued.pop((self._shown, name), None)

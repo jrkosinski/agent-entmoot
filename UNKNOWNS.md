@@ -5,6 +5,9 @@ a change answers it.
 
 ## 2026-12-23
 
+- **A round is counted, not recorded.** The transcript keeps turns, not rounds, and the page works
+  the round out from the turn number and the seats there are now. After the seats change, or after
+  a stretch in the open order, where seats don't take turns, the round is only roughly right
 - **A switch is a new run.** The moot's span ends and a new one starts, linked to it, and the time
   limit counts from the switch. The page is drawn again from the transcript
 - **A switch out of open waits for the slowest reply.** A pod writing a long answer holds the switch
