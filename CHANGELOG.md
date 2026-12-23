@@ -10,7 +10,7 @@ its GitHub release notes.
 ### Added
 
 - Avatars on the bench: each seat gets a pixel portrait drawn from its name, the same every time,
-  shown in a row of the seats and beside each turn. A seat's avatar pulses while its agent takes its
+  shown beside its name in a column of the seats on the left, and beside each turn. A seat's avatar pulses while its agent takes its
   turn, and twice as fast while its person types
 - The open order: `order: open` has every seat reply at once, each reply going in as soon as it's
   done. A seat replies again once someone else has posted, keeps quiet with `PASS`, and gets a
