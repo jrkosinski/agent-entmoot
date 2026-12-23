@@ -38,7 +38,9 @@ class Record:
     span_id: str = ""
     format: int = field(default=FORMAT)
     unseated: bool = False  # a failed turn that cost the speaker its seat
-    shared: tuple[dict[str, str], ...] = ()  # what changed in the shared folder during the turn
+    shared: tuple[dict[str, str], ...] = ()  # what the turn changed in the shared folder; in an
+    # open moot, what changed there since the turn before
+    read: int | None = None  # in an open moot, the last turn its writer had read
 
     def to_json(self) -> str:
         """The record as one JSON line, under OpenTelemetry's field names where it has them."""
@@ -50,6 +52,8 @@ class Record:
             data["shared"] = list(data["shared"])
         else:
             del data["shared"]
+        if data["read"] is None:  # said only of an open moot's turns
+            del data["read"]
         for own, otel in FIELD_NAMES.items():
             data[otel] = data.pop(own)
         return json.dumps(data, ensure_ascii=False, sort_keys=True)
@@ -149,7 +153,10 @@ def render(records: Iterable[Record]) -> str:
     for t in turns:
         out.append(f"## {t.turn}. {t.speaker}")
         out.append("")
-        out.append(f"*{t.at}, {t.model}*" if t.model else f"*{t.at}*")
+        about = [t.at, *([t.model] if t.model else [])]
+        if t.read is not None:
+            about.append(f"read to turn {t.read}")
+        out.append(f"*{', '.join(about)}*")
         out.append("")
         if not t.ok:
             out.append(f"Failed: {t.error}")

@@ -9,11 +9,16 @@
         name: bard                  # how the transcript names them; the agent's name when left out
         tools:                      # granted for the conversation, as agent-commons writes them,
           - MCP: {command: pod-server, args: [../pods/shop-data], id: shop-data}  # ./ from here
-    order: round-robin              # the only order so far
-    pace: 2                         # seconds between turns; 0 when left out
+    order: round-robin              # each in turn, the default; or open: everyone replies at once
+    pace: 2                         # seconds between turns; in an open moot, the seconds a seat
+                                    # rests after it posts; 0 when left out
+    president: bard                 # a seat that keeps the conversation orderly; with one, only
+                                    # its turn ends the moot at the phrase
+    scribe: greeter                 # a seat that keeps the record in the shared folder
     stop:
       turns: 9                      # the most turns; required
       phrase: Goodbye               # also stop once a turn contains this
+      minutes: 90                   # also stop once a run has gone on this long
     on_error: continue              # skip a failed turn; stop, the default, ends the moot there
     failures_in_a_row: 3            # under continue, a participant whose turns fail this many times
                                     # running loses its seat; 3 when left out
@@ -37,7 +42,7 @@ import yaml
 from agent_commons import Capability, SpecError, parse_spec
 
 DEFAULT_HOST = "host"
-ORDERS = ("round-robin",)
+ORDERS = ("round-robin", "open")
 ON_ERROR = ("stop", "continue")
 DEFAULT_FAILURES_IN_A_ROW = 3  # Gastown blocks a worker respawned three times
 DEFAULT_CUT_ACTIONS_AT = 4000  # a pod's answer whole, most times; a file it read, not
@@ -49,10 +54,10 @@ DEFAULT_SHARED = "shared"  # beside the moot file
 
 KNOWN_KEYS = frozenset(
     {"name", "opening", "host", "participants", "order", "pace", "stop", "on_error"}
-    | {"failures_in_a_row", "cut_actions_at", "shared"}
+    | {"failures_in_a_row", "cut_actions_at", "shared", "president", "scribe"}
 )
 PARTICIPANT_KEYS = frozenset({"agent", "name", "tools"})
-STOP_KEYS = frozenset({"turns", "phrase"})
+STOP_KEYS = frozenset({"turns", "phrase", "minutes"})
 
 
 class MootSpecError(ValueError):
@@ -74,6 +79,7 @@ class Stop:
 
     turns: int
     phrase: str | None = None
+    minutes: float | None = None  # how long a run may go on
 
 
 @dataclass(frozen=True)
@@ -85,13 +91,15 @@ class MootSpec:
     participants: tuple[Participant, ...]
     stop: Stop
     host: str = DEFAULT_HOST
-    order: Literal["round-robin"] = "round-robin"
+    order: Literal["round-robin", "open"] = "round-robin"
     pace: float = 0.0
     on_error: Literal["stop", "continue"] = "stop"
     path: Path | None = None
     failures_in_a_row: int = DEFAULT_FAILURES_IN_A_ROW
     cut_actions_at: int = DEFAULT_CUT_ACTIONS_AT
     shared: Path | None = None  # the shared folder, resolved; None for none
+    president: str | None = None  # the seat that keeps the conversation orderly
+    scribe: str | None = None  # the seat that keeps the record in the shared folder
 
     def __post_init__(self) -> None:
         """The counts checked here too, for a spec built in code."""
@@ -193,7 +201,12 @@ def _stop(value: object) -> Stop:
     phrase = mapping.get("phrase")
     if phrase is not None:
         phrase = _text(mapping, "phrase", "'stop'")
-    return Stop(turns=turns, phrase=phrase)
+    minutes = mapping.get("minutes")
+    if minutes is not None and (
+        isinstance(minutes, bool) or not isinstance(minutes, int | float) or not minutes > 0
+    ):
+        raise MootSpecError("'stop.minutes' must be a number of minutes above zero")
+    return Stop(turns=turns, phrase=phrase, minutes=None if minutes is None else float(minutes))
 
 
 def _choice(mapping: Mapping[str, Any], key: str, allowed: tuple[str, ...], default: str) -> str:
@@ -217,26 +230,42 @@ def parse_moot(data: object, *, path: Path | None = None) -> MootSpec:
         raise MootSpecError("'pace' must be a number of seconds, zero or more")
     if "stop" not in mapping:
         raise MootSpecError("the moot needs 'stop', with at least 'turns'")
-    _choice(mapping, "order", ORDERS, "round-robin")
+    order = _choice(mapping, "order", ORDERS, "round-robin")
     on_error = _choice(mapping, "on_error", ON_ERROR, "stop")
     if "failures_in_a_row" in mapping and on_error != "continue":
         raise MootSpecError("'failures_in_a_row' is for on_error: continue")
     cap = _count(mapping.get("failures_in_a_row", DEFAULT_FAILURES_IN_A_ROW), WHOLE_FAILURES)
     limit = _count(mapping.get("cut_actions_at", DEFAULT_CUT_ACTIONS_AT), WHOLE_CHARACTERS)
+    roles = {role: _role(mapping, role) for role in ("president", "scribe")}
+    shared = _shared(mapping, folder)
+    if roles["scribe"] is not None and shared is None:
+        raise MootSpecError("'scribe' keeps the shared folder, and this moot has none")
     return MootSpec(
         name=_text(mapping, "name", "the moot"),
         opening=_text(mapping, "opening", "the moot"),
         host=_text(mapping, "host", "the moot", DEFAULT_HOST),
         participants=participants,
-        order="round-robin",
+        order="open" if order == "open" else "round-robin",
         pace=float(pace),
         stop=_stop(mapping["stop"]),
         on_error="continue" if on_error == "continue" else "stop",
         failures_in_a_row=cap,
         cut_actions_at=limit,
         path=path,
-        shared=_shared(mapping, folder),
+        shared=shared,
+        president=roles["president"],
+        scribe=roles["scribe"],
     )
+
+
+def _role(mapping: Mapping[str, Any], role: str) -> str | None:
+    """The seat named to a role, checked against the seats once their agents are loaded."""
+    if role not in mapping:
+        return None
+    value = mapping[role]
+    if not isinstance(value, str) or not value.strip():
+        raise MootSpecError(f"{role!r} must name a seat")
+    return value
 
 
 def read_moot(path: str | Path) -> MootSpec:

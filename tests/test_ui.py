@@ -1004,3 +1004,81 @@ def test_the_box_is_set_through_a_call(served: tuple[ui.Server, str], bench: ui.
     assert status == 400
     assert "'wait'" in body
     assert _call(server, "POST", "/limits", {"wait": True}, {"Host": headers["Host"]})[0] == 403
+
+
+# An open moot at the bench
+
+
+@pytest.fixture
+def open_with_you(tmp_path: Path) -> Path:
+    """An open moot of two scripted agents, who say their piece and keep quiet, and a person."""
+    for name, said in (("builder", "Ship it."), ("skeptic", "Prove it.")):
+        _write(
+            tmp_path / f"{name}.yaml",
+            f"name: {name}\nbackend: scripted\ninstructions: Talk.\n"
+            f"options: {{lines: ['{said}', {', '.join(['PASS'] * 20)}]}}\n",
+        )
+    _write(tmp_path / "you.yaml", "name: guest\nbackend: human\ninstructions: Push them.\n")
+    return _write(
+        tmp_path / "moot.yaml",
+        "name: open-with-you\nopening: What next?\norder: open\nstop: {turns: 20}\n"
+        "president: builder\nscribe: skeptic\n"
+        "participants:\n  - agent: builder.yaml\n  - agent: skeptic.yaml\n  - agent: you.yaml\n",
+    )
+
+
+def test_loading_an_open_moot_shows_its_order_and_roles(
+    bench: ui.Bench, open_with_you: Path
+) -> None:
+    assert bench.load(str(open_with_you)) is None
+    loaded = _events(bench)[0]
+    assert (loaded["order"], loaded["president"], loaded["scribe"]) == (
+        "open",
+        "builder",
+        "skeptic",
+    )
+    assert (open_with_you.parent / "shared").exists() is False  # nothing made by a load
+
+
+def test_in_an_open_moot_what_a_person_sends_goes_in_at_once(
+    bench: ui.Bench, open_with_you: Path
+) -> None:
+    bench.start(str(open_with_you))
+    _until(bench, lambda es: len(_turns(es)) >= 1)
+    assert bench.send("guest", "Cost?  ") is None
+    events = _until(bench, lambda es: any(t["speaker"] == "guest" for t in _turns(es)))
+    guest = next(t for t in _turns(events) if t["speaker"] == "guest")
+    assert guest["text"] == "Cost?"
+    assert guest["model"] == "human"
+    assert not _asked(events)
+    assert "speaking" not in _kinds(events)  # the seats say what they're doing instead
+    assert {"kind": "doing", "name": "builder", "what": "writing"} in events
+    assert bench.send("guest", "   ") == "nothing to send"
+    bench.stop()
+    events = _until(bench, _over)
+    assert {"kind": "stopping", "open": True} in events
+    assert events[-1]["kind"] == "stopped"
+
+
+def test_what_a_person_sent_before_an_open_moot_starts_goes_in_when_it_does(
+    bench: ui.Bench, open_with_you: Path
+) -> None:
+    bench.load(str(open_with_you))
+    bench.send("guest", "First.")
+    bench.send("guest", "Second.")
+    bench.start(str(open_with_you))
+    events = _until(bench, lambda es: any(t["speaker"] == "guest" for t in _turns(es)))
+    assert [t["text"] for t in _turns(events) if t["speaker"] == "guest"] == ["First.\n\nSecond."]
+    assert _queued(events) == []
+
+
+def test_what_a_person_sends_as_an_open_moot_stops_is_kept_for_the_next_run(
+    bench: ui.Bench, open_with_you: Path
+) -> None:
+    bench.start(str(open_with_you))
+    _until(bench, lambda es: len(_turns(es)) >= 1)
+    bench.stop()
+    assert bench.send("guest", "Too late.") is None
+    events = _until(bench, _over)
+    assert all(t["speaker"] != "guest" for t in _turns(events))
+    assert _queued(events) == ["Too late."]

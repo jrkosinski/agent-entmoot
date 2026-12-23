@@ -72,10 +72,11 @@ def changes(before: Files, after: Files) -> tuple[Change, ...]:
     return tuple(out)
 
 
-def briefing(folder: Path, last: Mapping[str, tuple[str, int]]) -> str:
+def briefing(folder: Path, last: Mapping[str, tuple[str, int]], *, who: bool = True) -> str:
     """What an agent is told of the folder at the start of its turn.
 
     `last` says who last changed each file, and at which turn, as far as the transcript knows.
+    Without `who`, only the turn: in an open moot, the turn that first showed the change.
     """
     files = sorted(files_in(folder))
     lines = [
@@ -92,7 +93,8 @@ def briefing(folder: Path, last: Mapping[str, tuple[str, int]]) -> str:
     for file in files[:LISTED]:
         if file in last:
             speaker, turn = last[file]
-            lines.append(f"- {file}, last changed by {speaker} at turn {turn}")
+            by = f"by {speaker} at turn {turn}" if who else f"by turn {turn}"
+            lines.append(f"- {file}, last changed {by}")
         else:
             lines.append(f"- {file}")
     if len(files) > LISTED:
