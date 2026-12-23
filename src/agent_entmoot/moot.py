@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from itertools import pairwise
@@ -402,6 +402,8 @@ def run(
 def _writes_in(seat: Seat, folder: Path) -> bool:
     """Whether the seat was given the folder to write in."""
     env = seat.agent.spec.options.get("env") or {}
+    if not isinstance(env, Mapping):
+        return False
     return str(folder) in str(env.get(sharing.WRITE_FOLDERS, "")).split(os.pathsep)
 
 

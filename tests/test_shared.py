@@ -494,3 +494,99 @@ def test_the_page_loads_its_renderers_pinned_and_checked() -> None:
     assert page.count('integrity: "sha384-') == 3
     assert 'securityLevel: "strict"' in page
     assert "DOMPurify.sanitize(" in page
+
+
+# From the review of PR #17
+
+
+def test_a_file_that_goes_while_it_is_looked_at_is_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "kept.md").write_text("x", encoding="utf-8")
+    (tmp_path / "4913").write_text("x", encoding="utf-8")  # an editor's probe, gone at once
+    real = Path.stat
+
+    def stat(self: Path, *args: object, **kwargs: object) -> os.stat_result:
+        if self.name == "4913":
+            raise FileNotFoundError(self)
+        return real(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "stat", stat)
+    assert list(files_in(tmp_path)) == ["kept.md"]
+
+
+def test_a_folder_that_cannot_be_read_has_no_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def walk(top: object) -> Iterator[tuple[str, list[str], list[str]]]:
+        raise PermissionError(f"no: {top}")
+
+    monkeypatch.setattr(os, "walk", walk)
+    assert files_in(tmp_path) == {}
+
+
+def test_a_turn_is_written_when_its_folder_cannot_be_looked_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = read_moot(_moot(tmp_path))
+    assert spec.shared is not None
+    spec.shared.mkdir()
+    real = Path.is_symlink
+
+    def is_symlink(self: Path) -> bool:  # only the look at the folder asks this
+        if self.name.endswith(".md") and self.parent.name == "shared":
+            raise PermissionError(self)
+        return real(self)
+
+    monkeypatch.setattr(Path, "is_symlink", is_symlink)
+    transcript = Transcript(tmp_path / "m.jsonl")
+    run(spec, transcript, load=_writers([]), turns=2)
+    assert [r.text for r in transcript] == ["ann wrote.", "bob wrote."]
+
+
+@pytest.mark.parametrize("env", ["5", "[[POD_MODEL, haiku]]", "hello"])
+def test_a_pod_seats_env_that_is_not_a_mapping_is_left_for_the_backend(
+    tmp_path: Path, env: str
+) -> None:
+    spec = read_moot(_pod_moot(tmp_path, f"  env: {env}\n"))
+    pod, _ = seats_for(spec, _specs([]))
+    assert not isinstance(pod.agent.spec.options["env"], dict)  # as written, for pod's refusal
+
+
+def test_a_seat_whose_env_is_not_a_mapping_does_not_stop_the_run(tmp_path: Path) -> None:
+    moot = _moot(tmp_path)
+    (tmp_path / "bob.yaml").write_text(
+        "name: bob\nbackend: scripted\ninstructions: Talk.\n"
+        "options: {lines: [hi, hi], env: [[A, b]]}\n",
+        encoding="utf-8",
+    )
+    transcript = Transcript(tmp_path / "m.jsonl")
+    run(read_moot(moot), transcript, load=_writers([]), turns=2)
+    assert len(list(transcript)) == 2
+
+
+@pytest.mark.enable_socket
+def test_a_shared_file_that_goes_before_it_is_read_is_not_found(
+    served_bench: tuple[object, str, object], board: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server, token, bench = served_bench
+    bench.load(str(board))  # type: ignore[attr-defined]
+    real = Path.read_bytes
+
+    def read_bytes(self: Path) -> bytes:
+        if self.name == "plan.md":
+            raise FileNotFoundError(self)
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    assert _get(server, f"/shared?token={token}&file=plan.md")[0] == 404
+
+
+def test_the_page_keeps_a_diagrams_source_and_fetches_no_outside_images() -> None:
+    from importlib import resources
+
+    page = resources.files("agent_entmoot").joinpath("ui.html").read_text(encoding="utf-8")
+    assert "dataset.source" in page  # a diagram that fails shows its source, not its labels
+    assert (
+        '<meta http-equiv="Content-Security-Policy" content="img-src \'self\' data: blob:">' in page
+    )

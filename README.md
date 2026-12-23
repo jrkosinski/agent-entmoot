@@ -237,7 +237,9 @@ drawn as a diagram, and anything else shows as text. The bench sends a file only
 folder, only as text, and only up to a megabyte. The scripts that draw (marked, DOMPurify and
 Mermaid) are fetched from jsDelivr the first time a file needs them, each a pinned version checked
 against its hash; offline, a file shows as text. What the Markdown makes is cleaned before it's
-shown, and diagrams are drawn in Mermaid's strict mode, since agents wrote them.
+shown, diagrams are drawn in Mermaid's strict mode, and an image named from elsewhere isn't
+fetched, since agents wrote them. A diagram that can't be drawn shows its source, and the others
+in the file are still drawn.
 
 The server listens on 127.0.0.1 only, and every call needs the token in the address the command
 prints, and a Host of 127.0.0.1 or localhost: a page from anywhere else could otherwise start a

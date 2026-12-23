@@ -437,12 +437,14 @@ class Bench:
         if folder is None or file not in files_in(folder):  # inside, not hidden, not a link
             return 404, {"error": f"{file}: no such file in the shared folder"}
         path = folder / file
-        if path.stat().st_size > LARGEST_SHARED:
-            return 413, {"error": f"{file} is too big to show here"}
         try:
+            if path.stat().st_size > LARGEST_SHARED:
+                return 413, {"error": f"{file} is too big to show here"}
             text = path.read_bytes().decode("utf-8")
         except UnicodeDecodeError:
             return 415, {"error": f"{file} isn't text"}
+        except OSError:  # gone since it was listed, or not ours to read
+            return 404, {"error": f"{file}: no such file in the shared folder"}
         return 200, {"file": file, "text": text}
 
     # Running

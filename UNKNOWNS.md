@@ -11,8 +11,9 @@ a change answers it.
 - **Only pods are given the folder.** A pod reached over HTTP and a Claude Code seat are told where
   it is but not given it; whether they can write there is up to their own setup. A file server for
   Claude Code seats, as the Beads item had it, isn't built
-- **The drawing comes from jsDelivr.** Offline, or if jsDelivr goes, a shared file shows as text. An
-  image a Markdown file names by a path in the folder doesn't show, since the bench serves no images
+- **The drawing comes from jsDelivr.** Offline, or if jsDelivr goes, a shared file shows as text. No
+  image in a Markdown file shows: one from elsewhere is blocked, and the bench serves none from the
+  folder
 - **Tried live, briefly.** One pod turn on Haiku wrote a file in a shared folder outside the pod's
   repo and one inside it, each recorded as added; the page was driven in headless Chrome, light and
   dark, with the scripts blocked once. A real conversation hasn't used the folder yet

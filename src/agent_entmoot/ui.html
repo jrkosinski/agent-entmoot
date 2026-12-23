@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Entmoot</title>
+<!-- Agents write the shared files: an image they name from elsewhere isn't fetched. -->
+<meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob:">
 <script>
   // Before the page is drawn: the theme chosen last time, if one was.
   if (localStorage.getItem("theme")) document.documentElement.dataset.theme = localStorage.getItem("theme");
@@ -458,7 +460,8 @@ async function openFile(file) {
 
 function diagram(body, text) {
   const node = el("div", "diagram", text);
-  body.append(node);
+  node.dataset.source = text;  // Mermaid draws over the text, and a failure needs it back
+  if (body) body.append(node);
   return node;
 }
 
@@ -468,19 +471,29 @@ async function drawMarkdown(body, text) {
   for (const link of body.querySelectorAll("a[href]")) { link.target = "_blank"; link.rel = "noopener noreferrer"; }
   const nodes = [];
   for (const code of body.querySelectorAll("pre > code.language-mermaid")) {
-    const node = el("div", "diagram", code.textContent);
+    const node = diagram(null, code.textContent);
     code.parentElement.replaceWith(node);
     nodes.push(node);
   }
-  if (nodes.length) await drawDiagrams(body, nodes).catch(() => {
-    for (const node of nodes) node.replaceWith(el("pre", null, node.textContent));
-  });
+  if (nodes.length) await drawDiagrams(body, nodes);
 }
 
+// Each diagram drawn on its own: one that fails shows its source, and the others are still drawn.
 async function drawDiagrams(body, nodes) {
-  await need("mermaid");
+  try {
+    await need("mermaid");
+  } catch {
+    for (const node of nodes) node.replaceWith(el("pre", null, node.dataset.source));
+    return;
+  }
   mermaid.initialize({startOnLoad: false, securityLevel: "strict", theme: dark() ? "dark" : "default"});
-  await mermaid.run({nodes});
+  for (const node of nodes) {
+    try {
+      await mermaid.run({nodes: [node]});
+    } catch {
+      node.replaceWith(el("p", "note", "This diagram couldn't be drawn:"), el("pre", null, node.dataset.source));
+    }
+  }
 }
 
 $("shared").onclick = openList;

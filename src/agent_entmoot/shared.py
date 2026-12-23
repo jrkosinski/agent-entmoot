@@ -34,19 +34,27 @@ def files_in(folder: Path) -> Files:
     """The folder's files, by their paths inside it, with when each was last written and its size.
 
     Hidden files and folders (a name beginning with a dot) are left out, and links aren't followed:
-    a link could show the seats, or the bench, what's outside the folder. A folder that isn't there
-    has no files.
+    a link could show the seats, or the bench, what's outside the folder. A folder that isn't there,
+    or can't be read, has no files, and a file that goes while it's looked at, or can't be, is left
+    out: a turn already taken is never lost to a look at the folder.
     """
     found: Files = {}
-    if not folder.is_dir():
+    try:
+        if not folder.is_dir():
+            return found
+        walked = os.walk(folder)  # a folder in it that can't be read is passed over
+    except OSError:
         return found
-    for top, folders, names in os.walk(folder):
+    for top, folders, names in walked:
         folders[:] = sorted(f for f in folders if not f.startswith("."))
         for name in names:
             path = Path(top) / name
-            if name.startswith(".") or path.is_symlink() or not path.is_file():
+            try:
+                if name.startswith(".") or path.is_symlink() or not path.is_file():
+                    continue
+                seen = path.stat()
+            except OSError:  # gone since the walk, or not ours to read
                 continue
-            seen = path.stat()
             found[path.relative_to(folder).as_posix()] = (seen.st_mtime_ns, seen.st_size)
     return found
 
@@ -104,12 +112,16 @@ def writes_in(agent: Agent, folder: Path) -> Agent:
     """A pod seat that starts its own server, given the folder to write in; any other as it is.
 
     The folder is added to the seat's own `POD_WRITE_FOLDERS`, if it names any. A pod reached over
-    HTTP (`url:`) runs with its own environment, which this can't reach.
+    HTTP (`url:`) runs with its own environment, which this can't reach. An `env` that isn't a
+    mapping is left as written, for the pod backend to refuse.
     """
     options = agent.spec.options
     if agent.spec.backend != POD or "pod" not in options:
         return agent
-    env = dict(options.get("env") or {})
+    written = options.get("env") or {}
+    if not isinstance(written, Mapping):
+        return agent
+    env = dict(written)
     named = [f for f in str(env.get(WRITE_FOLDERS, "")).split(os.pathsep) if f.strip()]
     if str(folder) in named:
         return agent
