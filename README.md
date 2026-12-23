@@ -293,10 +293,12 @@ sent. Leave stops the moot waiting on the person, and it can end quiet.
 
 Each seat has an avatar, a small pixel portrait the bench draws from its name. A hash of the name
 picks the hair, eyes, skin and clothes, and whether it wears a hard hat, so a seat looks the same on
-every run and every machine, and nothing is fetched or paid for. The avatars sit in a row under the
-names and beside each turn. A seat's avatar pulses while its agent takes its turn, and twice as fast
-while its person types in the box. An agent's reply comes back whole, so the page can't tell its
-thinking from its typing, and an agent pulses slowly for the whole of its turn.
+every run and every machine, and nothing is fetched or paid for. The seats are listed down the left,
+each avatar beside its name, and stay in view as the conversation scrolls; a narrow window puts them
+in a row on top. A small avatar also sits beside each turn. A seat's avatar pulses while its agent
+takes its turn, and twice as fast while its person types in the box. An agent's reply comes back
+whole, so the page can't tell its thinking from its typing, and an agent pulses slowly for the
+whole of its turn.
 
 The server listens on 127.0.0.1 only, and every call needs the token in the address the command
 prints, and a Host of 127.0.0.1 or localhost: a page from anywhere else could otherwise start a
