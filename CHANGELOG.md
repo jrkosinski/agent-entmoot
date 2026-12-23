@@ -9,6 +9,8 @@ its GitHub release notes.
 
 ### Added
 
+- The bench's count: beside the title, the turns a moot has taken of the most it takes, and in
+  round-robin the round it's on
 - The bench's Order: the order a run takes, over the moot file's, and switched during a run. An
   open moot switched to round-robin posts the replies being written before it goes on
 - Avatars on the bench: each seat gets a pixel portrait drawn from its name, the same every time,

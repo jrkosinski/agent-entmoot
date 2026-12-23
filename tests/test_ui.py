@@ -257,7 +257,7 @@ def test_a_run_shows_each_turn_as_it_is_taken(bench: ui.Bench, hello_copy: Path)
     assert turns[0] == {**turns[0], "speaker": "greeter", "text": "Hello, everyone.", "ok": True}
     # each agent's turn is announced before it's taken
     first = kinds.index("turn")
-    assert events[first - 1] == {"kind": "speaking", "name": "greeter"}
+    assert events[first - 1] == {"kind": "speaking", "name": "greeter", "round": 1}
     lines = (hello_copy.parent / "hello.jsonl").read_text(encoding="utf-8").splitlines()
     assert [Record.from_json(line).turn for line in lines] == list(range(1, 8))
 
@@ -283,6 +283,117 @@ def test_start_takes_an_order_over_the_moot_files(bench: ui.Bench, with_you: Pat
     bench.stop()
     _until(bench, _over)
     assert with_you.read_text(encoding="utf-8") == written  # the run's, not the file's
+
+
+# The turn limit, for the count of rounds and turns the page keeps
+
+
+def test_a_loaded_moot_says_its_turn_limit(bench: ui.Bench, with_you: Path) -> None:
+    assert bench.load(str(with_you)) is None
+    (loaded,) = _events(bench)
+    assert loaded["limit"] == 6
+
+
+def test_a_run_says_its_own_turn_limit(bench: ui.Bench, with_you: Path) -> None:
+    assert bench.start(str(with_you), turns=4, pace=30) is None
+    (opened,) = _opened(_until(bench, lambda es: bool(_opened(es))))
+    assert opened["limit"] == 4  # the Turns box's, over the moot file's
+    bench.stop()
+    _until(bench, _over)
+
+
+def test_a_run_without_a_turn_count_says_the_moot_files(bench: ui.Bench, with_you: Path) -> None:
+    assert bench.start(str(with_you), pace=30) is None
+    (opened,) = _opened(_until(bench, lambda es: bool(_opened(es))))
+    assert opened["limit"] == 6
+    bench.stop()
+    _until(bench, _over)
+
+
+def test_a_switch_keeps_the_runs_turn_limit(bench: ui.Bench, with_you: Path) -> None:
+    bench.start(str(with_you), turns=5, pace=30)
+    _until(bench, lambda es: len(_turns(es)) == 1)
+    assert bench.switch("open") is None
+    events = _until(bench, lambda es: "switched" in _kinds(es))
+    assert [e["limit"] for e in _opened(events)] == [5]
+    bench.stop()
+    _until(bench, _over)
+
+
+# Rounds: a seat that speaks again starts the next, unless it's taking back the turn it failed
+
+
+def _record(turn: int, speaker: str, ok: bool = True) -> Record:
+    return Record("hello", turn, "2026-12-23T10:00:00+00:00", speaker, "x" if ok else "", ok=ok)
+
+
+def _rounds_of(*turns: tuple[str, bool]) -> list[int]:
+    rounds = ui._Rounds()
+    return [rounds.add(_record(n, who, ok)) for n, (who, ok) in enumerate(turns, 1)]
+
+
+def test_a_round_is_a_turn_for_each_seat() -> None:
+    said = [(who, True) for who in "abcabca"]
+    assert _rounds_of(*said) == [1, 1, 1, 2, 2, 2, 3]
+
+
+def test_a_failed_turn_given_back_stays_in_its_round() -> None:
+    # under on_error: stop, b's failed turn is b's again when the moot goes on
+    said = [("a", True), ("b", False), ("b", True), ("c", True), ("a", True)]
+    assert _rounds_of(*said) == [1, 1, 1, 1, 2]
+
+
+def test_a_failed_turn_passed_over_is_still_its_seats() -> None:
+    said = [("a", True), ("b", False), ("c", True), ("a", True), ("b", True)]
+    assert _rounds_of(*said) == [1, 1, 1, 2, 2]
+
+
+def test_a_round_shrinks_with_the_seats() -> None:
+    said = [(who, True) for who in "abcaca"]
+    assert _rounds_of(*said) == [1, 1, 1, 2, 2, 3]
+
+
+def test_the_next_turns_round_is_known_before_it_is_taken() -> None:
+    rounds = ui._Rounds()
+    assert rounds.of("a") == 1
+    rounds.add(_record(1, "a"))
+    assert rounds.of("b") == 1
+    assert rounds.of("a") == 2
+    assert rounds.add(_record(2, "b")) == 1  # of() didn't count a turn
+
+
+def test_a_loaded_moot_numbers_its_turns_rounds(bench: ui.Bench, hello_copy: Path) -> None:
+    lines = [_record(1, "greeter"), _record(2, "skeptic", ok=False)]
+    (hello_copy.parent / "hello.jsonl").write_text(
+        "".join(r.to_json() + "\n" for r in lines), encoding="utf-8"
+    )
+    assert bench.load(str(hello_copy)) is None
+    (loaded,) = _events(bench)
+    assert [t["round"] for t in loaded["turns"]] == [1, 1]
+
+
+def test_a_run_says_each_turns_round_and_the_next_ones(bench: ui.Bench, hello_copy: Path) -> None:
+    lines = [_record(1, "greeter"), _record(2, "skeptic", ok=False)]
+    (hello_copy.parent / "hello.jsonl").write_text(
+        "".join(r.to_json() + "\n" for r in lines), encoding="utf-8"
+    )
+    assert bench.start(str(hello_copy)) is None
+    events = _until(bench, _over)
+    (earlier,) = [e for e in events if e["kind"] == "earlier"]
+    assert [t["round"] for t in earlier["turns"]] == [1, 1]
+    taken = [(t["speaker"], t["round"]) for t in _turns(events)]
+    assert taken[:3] == [("skeptic", 1), ("bard", 1), ("greeter", 2)]
+    speaking = [(e["name"], e["round"]) for e in events if e["kind"] == "speaking"]
+    assert speaking[:3] == taken[:3]
+
+
+def test_a_transcript_read_numbers_its_turns_rounds(bench: ui.Bench, hello_copy: Path) -> None:
+    lines = [_record(1, "a"), _record(2, "b"), _record(3, "a")]
+    path = hello_copy.parent / "read.jsonl"
+    path.write_text("".join(r.to_json() + "\n" for r in lines), encoding="utf-8")
+    assert bench.load(str(path)) is None
+    (shown,) = _events(bench)
+    assert [t["round"] for t in shown["turns"]] == [1, 1, 2]
 
 
 def test_start_refuses_an_order_it_does_not_know(bench: ui.Bench, with_you: Path) -> None:

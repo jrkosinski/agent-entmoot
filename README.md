@@ -251,7 +251,10 @@ left out.
 file (checked as `check` checks it, with the turns its transcript already holds) or a transcript to
 read, takes the turns and pace to override, and starts and stops the moot, showing each turn as it's
 taken: who's speaking, what they said, the model and tokens, and each action with its input and
-result. Start goes on from the transcript, as `run` does.
+result. Start goes on from the transcript, as `run` does. Beside the title, the count says where the
+moot is: the turns taken of the most it takes, earlier turns included, and in round-robin the
+round of the turn being taken. A seat that speaks again starts the next round, unless it's taking
+back the turn it failed when the moot stopped.
 
 ```sh
 agent-entmoot ui examples/with-you/moot.yaml    # opens the page; --no-browser prints its address
@@ -297,7 +300,8 @@ progress is written. Open ends once the replies being written are posted, as the
 second look and no new reply started; a message sent meanwhile waits for the person's turn, and a
 seat waiting out a usage limit fails that turn, as unticking the box does. The run then goes on from
 the transcript in the new order, numbered on and counted against the same turn limit. A seat that
-lost its place, or a person who left, stays out after the switch, and a role it held goes with it. The moot file isn't changed, and each run's span records its order. `stop.minutes` counts
+lost its place, or a person who left, stays out after the switch, and a role it held goes with it.
+The moot file isn't changed, and each run's span records its order. `stop.minutes` counts
 from the switch, as it counts from a Start.
 
 Each seat has an avatar, a small pixel portrait the bench draws from its name. A hash of the name
