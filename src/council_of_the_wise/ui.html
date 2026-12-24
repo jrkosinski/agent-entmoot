@@ -173,6 +173,7 @@ let limit = null;          // the most turns the moot shown takes, earlier ones 
 let taken = 0;             // the last turn's number
 let round = 1;             // the round of the turn being taken, or of the last one, as the bench counts
 let reading = false;       // whether a transcript is shown on its own, with no moot
+let stopping = null;       // while Stop waits on the seats still writing: when it was pressed, and the ticking timer
 
 function status(text, bad) {
   $("status").textContent = text || "";
@@ -202,8 +203,39 @@ function setRunning(on) {
   $("load").disabled = on;
   $("stop").disabled = !on;
   for (const seat of Object.values(seats)) seat.leave.disabled = !on;
-  if (!on) { $("speaking").textContent = ""; writing = {}; stillAll(); }
+  if (!on) {
+    $("speaking").textContent = ""; writing = {}; stillAll();
+    if (stopping) clearInterval(stopping.timer);
+    stopping = null;
+    $("stop").textContent = "Stop";
+  }
   count();
+}
+
+// Stop waits for the seats still writing: the button says so, and the line under the turns names
+// them, says what becomes of their replies, and counts the seconds.
+function stopPressed() {
+  if (stopping) return;
+  stopping = {since: Date.now(), timer: setInterval(showStopping, 1000)};
+  $("stop").disabled = true;
+  $("stop").textContent = "Stopping…";
+  showStopping();
+}
+
+function showStopping() {
+  const waited = `${Math.round((Date.now() - stopping.since) / 1000)}s`;
+  const names = open ? Object.keys(writing) : Object.keys(chips).filter((n) => chips[n].classList.contains("thinking"));
+  let said = `Stopping… ${waited}`;
+  if (names.length && open) {
+    said = `Stopping: waiting for ${listed(names)} to finish; ${names.length > 1 ? "their replies are" : "the reply is"} dropped. ${waited}`;
+  } else if (names.length) {
+    said = `Stopping once ${listed(names)}'s turn is written. ${waited}`;
+  }
+  $("speaking").textContent = said;
+}
+
+function listed(names) {
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
 }
 
 // Where the moot is: in round-robin its round, and in either order its turns against the limit.
@@ -317,11 +349,11 @@ function clear() {
 
 // Who's writing in an open moot, as one line: "ann and bob are writing; cy is looking again."
 function showWriting() {
+  if (stopping) { showStopping(); return; }
   const by = {};
   for (const [name, what] of Object.entries(writing)) (by[what] = by[what] || []).push(name);
   const said = Object.entries(by).map(([what, names]) => {
-    const who = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
-    return `${who} ${names.length > 1 ? "are" : "is"} ${what}`;
+    return `${listed(names)} ${names.length > 1 ? "are" : "is"} ${what}`;
   });
   $("speaking").textContent = said.length ? `${said.join("; ")}…` : "";
 }
@@ -703,6 +735,7 @@ function handle(event) {
       if (event.round) { round = event.round; count(); }
       for (const [name, chip] of Object.entries(chips)) if (chip.classList.contains("thinking")) pulse(name, null);
       pulse(event.name, "thinking");  // and a person typing meanwhile keeps their pulse
+      if (stopping) showStopping();
       break;
     case "turn":
       pulse(event.record.speaker, null);
@@ -722,6 +755,7 @@ function handle(event) {
       break;
     case "switched": note(`Switched to ${event.order}.`); status("Running."); break;
     case "stopping":
+      stopPressed();
       status(event.open ? "Stopping once the replies in progress are done; they're dropped…" : "Stopping once the turn in progress is written…");
       break;
     case "stopped":
