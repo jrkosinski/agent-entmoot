@@ -43,13 +43,15 @@ class Record:
     read: int | None = None  # in an open moot, the last turn its writer had read
     agreement: bool | None = None  # with a draft, whether the turn said it agrees with it
     answer: str | None = None  # with a draft, the turn's own answer, in a line
+    judge: bool = False  # a turn of the judge's: a line steering the moot back, or a failed read
 
     def to_json(self) -> str:
         """The record as one JSON line, under OpenTelemetry's field names where it has them."""
         data = asdict(self)
         data["actions"] = list(data["actions"])
-        if not data["unseated"]:  # said only of the turn that cost a seat
-            del data["unseated"]
+        for said_only_when_true in ("unseated", "judge"):  # of the turn that cost a seat, and
+            if not data[said_only_when_true]:  # of the judge's
+                del data[said_only_when_true]
         if data["shared"]:  # said only of a turn that changed the shared folder
             data["shared"] = list(data["shared"])
         else:
@@ -164,7 +166,7 @@ def render(records: Iterable[Record]) -> str:
     out.append("Speakers: " + ", ".join(f"{s} ({n})" for s, n in speakers.most_common()))
     out.append("")
     for t in turns:
-        out.append(f"## {t.turn}. {t.speaker}")
+        out.append(f"## {t.turn}. {t.speaker}{' (judge)' if t.judge else ''}")
         out.append("")
         about = [t.at, *([t.model] if t.model else [])]
         if t.read is not None:

@@ -412,6 +412,26 @@ def test_switching_needs_a_moot_running_and_an_order(bench: ui.Bench, with_you: 
     _until(bench, _over)
 
 
+def test_a_moot_with_a_judge_is_not_switched_to_open(
+    bench: ui.Bench, with_you: Path, tmp_path: Path
+) -> None:
+    from council_of_the_wise.spec import JUDGE_OPEN
+
+    _write(
+        tmp_path / "jude.yaml",
+        "name: jude\nbackend: scripted\ninstructions: x\noptions: {lines: [PASS, PASS]}\n",
+    )
+    _write(with_you, with_you.read_text(encoding="utf-8") + "judge: {agent: jude.yaml, every: 2}\n")
+    bench.start(str(with_you), pace=30)
+    _until(bench, lambda es: len(_turns(es)) == 1)
+    assert bench.switch("open") == JUDGE_OPEN
+    assert "switching" not in _kinds(_events(bench))
+    assert bench.running
+    bench.stop()
+    over = _until(bench, _over)
+    assert over[-1]["kind"] == "stopped"
+
+
 def test_switching_to_the_order_it_has_changes_nothing(bench: ui.Bench, with_you: Path) -> None:
     bench.start(str(with_you), pace=30)
     _until(bench, lambda es: len(_turns(es)) == 1)

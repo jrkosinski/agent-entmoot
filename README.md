@@ -279,6 +279,34 @@ A turn that gives neither has neither. A person isn't asked, but what they type 
 way. The scribe is told the draft is theirs to keep; any seat that can write in the folder can
 change it, and the turn's record shows it changed like any other file.
 
+## The Judge
+
+A long moot drifts: off its question, into circles, onto a side track. The president is a seat with
+views of its own and notices late. `judge` names an agent that takes no turn in the order and reads
+the moot after every `every` turns of the seats:
+
+```yaml
+judge:
+  agent: agents/judge.yaml   # any agent-commons spec, relative to the moot file
+  every: 4                   # required: each read is a model call, whether it speaks or not
+  name: judge                # how the transcript names it; "judge" when left out
+```
+
+At each read the judge is told its job and the opening question, and the draft's name when there's
+one. On course, it replies `PASS`, and nothing is written. Drifted, it writes one line steering the
+moot back, which is a turn: it goes in the transcript marked `judge`, every seat reads it next, and
+it counts toward `stop.turns`. It reads only when a seat's turn is left to hear it. A read that
+fails is written as a failed turn and the moot goes on, whatever `on_error` says; the judge holds no
+seat to lose, and its line can't end the moot at the phrase. What it changes in the shared folder
+is its turn's, as a seat's is; a pass that changed something is written as a turn with no text. The
+reads are counted from the transcript, so a moot that goes on reads where it would have run whole.
+A person can't judge: nothing asks them out of the order.
+
+A judge is for round-robin. An open moot has no turns to read after, and one with a judge is
+refused, from the file and from the bench's order switch alike. `check` loads the judge's agent and
+runs its backend's check with the seats', and the bench lists it beside them and counts no round
+for it.
+
 ## The Bench
 
 `council ui` serves the bench, a page on this machine for trying moots by hand. It loads a moot

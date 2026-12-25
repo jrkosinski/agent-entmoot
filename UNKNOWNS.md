@@ -5,6 +5,19 @@ a change answers it.
 
 ## 2026-12-25
 
+- **The judge in an open moot.** The open order's seats post on threads with no turn count to read
+  after; a judge there would read on the clock or on a count of posts, and post on a thread of its
+  own. Refused for now
+- **Whether the judge's lines help.** In the first live run, on Haiku, a seat told to wander did, and
+  the judge named the side tracks to drop and the question to take up twice in eight turns; the
+  wanderer said it would leave them, and wandered again. Whether a moot with a judge ends nearer
+  its question than one without hasn't been compared
+- **The judge doesn't read the draft.** It's told the draft's name, and a Claude Code judge can't
+  open the shared folder. It judges the conversation, and the draft only as the seats quote it
+- **A pass costs a call and leaves no trace in the transcript,** unless it changed the shared folder.
+  Its span says it kept quiet. A moot stopped between a pass and the next seat's turn reads again
+  when it goes on
+
 - **A Claude Code seat can't move the draft on.** In the first live run, on Haiku, both seats gave
   their position and answer every turn and both said they had no file tools to change the draft. It
   changes only through a pod seat, a seat whose tools reach the folder, or a person; otherwise

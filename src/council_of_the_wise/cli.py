@@ -70,9 +70,14 @@ def _check(path: str, out: str | None) -> int:
         print(f"{path}: {error}", file=sys.stderr)
         return 1
     going_on = _going_on(spec, transcript.path, earlier)
+    judged = (
+        f", read by {spec.judge.name} every {spec.judge.every} turns"
+        if spec.judge is not None
+        else ""
+    )
     print(
         f"{spec.name}: {', '.join(names)}; {spec.order}, pace {spec.pace:g}s, "
-        f"at most {spec.stop.turns} turns{going_on}"
+        f"at most {spec.stop.turns} turns{judged}{going_on}"
     )
     return 0
 

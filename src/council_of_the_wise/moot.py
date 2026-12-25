@@ -17,6 +17,7 @@ from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 
 from . import draft as drafting
+from . import judge as judging
 from . import roles, tracing
 from . import shared as sharing
 from .spec import MootSpec, Participant
@@ -95,11 +96,26 @@ def seats_for(spec: MootSpec, load: Loader = load_agent) -> tuple[Seat, ...]:
         raise ValueError(f"two participants share a name: {', '.join(doubled)}")
     if spec.host in names:
         raise ValueError(f"a participant has the host's name, {spec.host!r}")
+    if spec.judge is not None and spec.judge.name in {*names, spec.host}:
+        raise ValueError(f"the judge's name, {spec.judge.name!r}, is a participant's or the host's")
     for role in ("president", "scribe"):
         named = getattr(spec, role)
         if named is not None and named not in names:
             raise ValueError(f"the {role}, {named!r}, isn't one of the participants")
     return seats
+
+
+def judges(spec: MootSpec, load: Loader = load_agent) -> tuple[Seat, ...]:
+    """The judge, its agent loaded under the judge's name, as a seat out of the order; or none.
+
+    A person can't judge: nothing asks them, at the terminal or the bench, out of the order.
+    """
+    if spec.judge is None:
+        return ()
+    judge = _seated(Participant(spec.judge.agent, spec.judge.name), load)
+    if judge.agent.spec.backend == sharing.PERSON:
+        raise ValueError(f"the judge, {judge.name!r}, is a person; a judge is an agent")
+    return (judge,)
 
 
 def _now() -> datetime:
@@ -179,6 +195,51 @@ def briefed_on_draft(spec: MootSpec, agent: Agent) -> Agent:
     return sharing.briefed(agent, drafting.briefing(spec.draft, spec.shared))
 
 
+def _read(
+    spec: MootSpec,
+    turn: int,
+    at: datetime,
+    judge: Seat,
+    messages: Sequence[Message],
+    folder: Path | None,
+    last: Mapping[str, tuple[str, int]],
+    using: trace.Tracer,
+) -> Record | None:
+    """The judge's read, as turn `turn`: its line, or its failure; None when it keeps quiet.
+
+    It's told its job, and the shared folder as the seats are. What it changes in the folder is
+    its turn's, as a seat's is. A read that keeps quiet is written nowhere, unless it changed the
+    folder: then it's a turn with no text and the changes. Its span says it kept quiet.
+    """
+    said: tracing.TurnAttributes = {
+        "council_of_the_wise.turn": turn,
+        "council_of_the_wise.speaker": judge.name,
+        "council_of_the_wise.judge": True,
+    }
+    span = tracing.start(using, f"judge {turn}", said)
+    with trace.use_span(span, end_on_exit=True):
+        agent, before = sharing.briefed(judge.agent, judging.note(spec)), {}
+        if folder is not None:
+            before = sharing.files_in(folder)
+            if folder.is_dir():
+                agent = sharing.briefed(agent, sharing.briefing(folder, last))
+        try:
+            record = replace(_take(spec, turn, at, judge, agent, messages, span), judge=True)
+        except StopRequested:
+            span.set_attribute("council_of_the_wise.not_taken", True)
+            raise
+        changed = sharing.changes(before, sharing.files_in(folder)) if folder is not None else ()
+        if changed:
+            record = replace(record, shared=changed)
+            span.set_attribute("council_of_the_wise.shared_changed", [c["file"] for c in changed])
+        if record.ok and judging.passes(record.text):
+            span.set_attribute("council_of_the_wise.judge.quiet", True)
+            if not changed:
+                return None
+            record = replace(record, text="")
+    return record
+
+
 def _sound(record: Record) -> bool:
     """Whether a record read back has the kinds of values a turn is written with."""
     named = (record.moot, record.speaker, record.text, record.trace_id, record.span_id)
@@ -241,7 +302,7 @@ def ended(spec: MootSpec, earlier: Sequence[Record], most: int) -> StoppedBy | N
     if not earlier:
         return None
     last = earlier[-1]
-    if last.ok and roles.closes(spec, last.speaker, last.text):
+    if last.ok and not last.judge and roles.closes(spec, last.speaker, last.text):
         return "phrase"
     if last.turn >= most:
         return "turns"
@@ -257,12 +318,14 @@ def out_of_time(spec: MootSpec, began: datetime, now: datetime) -> bool:
 def _next_seat(spec: MootSpec, seats: Sequence[Seat], earlier: Sequence[Record]) -> int:
     """Where the order goes on: after the last speaker still in the moot, else from the top.
 
-    A moot that stopped at a failed turn gives that turn back to whoever failed it.
+    A moot that stopped at a failed turn gives that turn back to whoever failed it, past any line
+    of the judge's after it.
     """
     names = [s.name for s in seats]
-    if earlier and not earlier[-1].ok and spec.on_error == "stop" and earlier[-1].speaker in names:
-        return names.index(earlier[-1].speaker)
-    for record in reversed(earlier):
+    turns = [r for r in earlier if not r.judge]  # the order is the seats'
+    if turns and not turns[-1].ok and spec.on_error == "stop" and turns[-1].speaker in names:
+        return names.index(turns[-1].speaker)
+    for record in reversed(turns):
         if record.speaker in names:
             return (names.index(record.speaker) + 1) % len(names)
     return 0
@@ -312,14 +375,18 @@ def run(
     backend, `watch` or `sleep`, stops the moot there, `stopped_by: request`.
 
     A president or scribe is told of its job at the start of each of its turns, and with a president
-    only its turn ends the moot at the phrase. With `stop.minutes`, no turn starts once the run has
-    gone on that long, `stopped_by: time`.
+    only its turn ends the moot at the phrase. A judge reads the moot after every `judge.every`
+    turns of the seats, and a line it writes is a turn: see `judge`. With `stop.minutes`, no turn
+    starts once the run has gone on that long, `stopped_by: time`.
 
     An open moot (`order: open`) is held by `open_order.converse`: every seat replies at once, a
     person's message comes in through `door`, and `doing` is told what each seat is doing. A
     person can take a seat in one only through a door.
     """
+    if spec.order == "open" and spec.judge is not None:  # as the bench may switch it
+        raise ValueError(judging.JUDGE_OPEN)
     seats = seats_for(spec, load)
+    judge = next(iter(judges(spec, load)), None)
     if spec.order == "open" and door is None:  # before a terminal is asked for
         people = [s.name for s in seats if s.agent.spec.backend == sharing.PERSON]
         if people:
@@ -327,7 +394,7 @@ def run(
                 f"an open moot seats a person only at the bench: {', '.join(people)};"
                 " run it with council ui"
             )
-    check_seats(seats)
+    check_seats([*seats, *([judge] if judge is not None else [])])
     earlier = earlier_turns(spec, transcript)
     transcript.ready()
     folder = spec.shared
@@ -392,11 +459,42 @@ def run(
                 held.stopped_by,
                 held.unseated,
             )
-        rounds = range(before + 1, most + 1) if spec.order == "round-robin" else range(0)
-        for turn in rounds:
+        so_far = list(earlier)  # the turns so far, for when the judge reads
+        turn = before + 1 if spec.order == "round-robin" else most + 1
+        while turn <= most:
             if out_of_time(spec, began, now()):
                 stopped_by = "time"
                 break
+            if judge is not None and turn < most and judging.due(spec.judge, so_far):
+                try:
+                    read = _read(spec, turn, now(), judge, messages, folder, last, using)
+                except StopRequested:
+                    stopped_by = "request"
+                    break
+                if read is None:  # a pass goes on to the seat, if there's still time
+                    if out_of_time(spec, began, now()):
+                        stopped_by = "time"
+                        break
+                else:  # a line, a failed read, or a pass that changed the folder
+                    if read.ok and read.text:
+                        messages.append(Message(judge.name, read.text))
+                    elif not read.ok:
+                        failed += 1
+                    if read.shared:
+                        last = sharing.last_changed([(judge.name, turn, read.shared)], last)
+                    transcript.append(read)
+                    so_far.append(read)
+                    taken = turn
+                    turn += 1
+                    try:
+                        if watch is not None:
+                            watch(read)
+                        if wait > 0:  # a seat's turn is left: the judge reads only then
+                            sleep(wait)
+                    except StopRequested:
+                        stopped_by = "request"
+                        break
+                    continue
             seat = seated[position]
             at = now()
             said: tracing.TurnAttributes = {
@@ -439,6 +537,7 @@ def run(
             else:
                 failed += 1
             transcript.append(record)
+            so_far.append(record)
             taken = turn
             requested = False
             if watch is not None:
@@ -470,6 +569,7 @@ def run(
                 if requested:
                     stopped_by = "request"
                     break
+            turn += 1
         moot.set_attribute(
             "council_of_the_wise.turns", taken - before
         )  # this run's: its trace's own
@@ -529,7 +629,7 @@ def check_seats(seats: Sequence[Seat]) -> None:
 
 
 def participants_of(spec: MootSpec, load: Loader = load_agent) -> Sequence[str]:
-    """The participants' names, with their agents loaded and each backend's check passed."""
+    """The participants' names, with their agents and the judge's loaded and every check passed."""
     seats = seats_for(spec, load)
-    check_seats(seats)
+    check_seats([*seats, *judges(spec, load)])
     return [s.name for s in seats]

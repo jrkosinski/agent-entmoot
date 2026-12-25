@@ -28,6 +28,10 @@
                                     # relative to this file; ./shared when left out, false for none
     draft: plan.md                  # a file in the shared folder that holds the moot's current
                                     # answer; each turn is shown it and says where it stands
+    judge:                          # an agent out of the order that reads the moot and steers it
+      agent: agents/judge.yaml      # back to its question; in round-robin only
+      every: 6                      # read after this many of the seats' turns; required
+      name: judge                   # how the transcript names it; "judge" when left out
 
 An unknown key is refused.
 """
@@ -56,13 +60,17 @@ SHARED_FOLDER = "'shared' must be a folder's path, or false for no shared folder
 DRAFT_INSIDE = "'draft' must name a file inside the shared folder, by its path in it"
 DRAFT_NEEDS_SHARED = "'draft' is a file in the shared folder, and this moot has none"
 DEFAULT_SHARED = "shared"  # beside the moot file
+DEFAULT_JUDGE = "judge"
+WHOLE_EVERY = "'judge.every' must be a whole number of turns, one or more"
+JUDGE_OPEN = "'judge' reads in round-robin only: an open moot has no turns to read after"
 MOST_MINUTES = 525_600.0 * 100  # a century: past that, a time limit is no limit
 
 KNOWN_KEYS = frozenset(
     {"name", "opening", "host", "participants", "order", "pace", "stop", "on_error"}
-    | {"failures_in_a_row", "cut_actions_at", "shared", "president", "scribe", "draft"}
+    | {"failures_in_a_row", "cut_actions_at", "shared", "president", "scribe", "draft", "judge"}
 )
 PARTICIPANT_KEYS = frozenset({"agent", "name", "tools"})
+JUDGE_KEYS = frozenset({"agent", "name", "every"})
 STOP_KEYS = frozenset({"turns", "phrase", "minutes"})
 
 
@@ -77,6 +85,19 @@ class Participant:
     agent: Path
     name: str | None = None
     tools: tuple[Capability, ...] = ()
+
+
+@dataclass(frozen=True)
+class Judge:
+    """An agent out of the order that reads the moot after every `every` turns of the seats."""
+
+    agent: Path
+    every: int
+    name: str = DEFAULT_JUDGE
+
+    def __post_init__(self) -> None:
+        """How often, checked here too, for a judge built in code."""
+        _count(self.every, WHOLE_EVERY)
 
 
 @dataclass(frozen=True)
@@ -107,6 +128,7 @@ class MootSpec:
     president: str | None = None  # the seat that keeps the conversation orderly
     scribe: str | None = None  # the seat that keeps the record in the shared folder
     draft: Path | None = None  # the file in the shared folder that holds the current answer
+    judge: Judge | None = None  # the agent that reads the moot and steers it back
 
     def __post_init__(self) -> None:
         """The counts and the draft checked here too, for a spec built in code."""
@@ -221,6 +243,19 @@ def _participant(item: object, position: int, folder: Path | None) -> Participan
     return Participant(agent=agent, name=name, tools=_tools(mapping.get("tools"), what, folder))
 
 
+def _judge(mapping: Mapping[str, Any], folder: Path | None) -> Judge | None:
+    """The judge, its agent's path relative to the moot file; None when the moot names none."""
+    if "judge" not in mapping:
+        return None
+    judge = _mapping(mapping["judge"], "'judge'")
+    _known(judge, JUDGE_KEYS, "'judge'")
+    agent = Path(_text(judge, "agent", "'judge'"))
+    if folder is not None and not agent.is_absolute():
+        agent = folder / agent
+    name = _text(judge, "name", "'judge'", DEFAULT_JUDGE)
+    return Judge(agent=agent, every=_count(judge.get("every"), WHOLE_EVERY), name=name)
+
+
 def _stop(value: object) -> Stop:
     mapping = _mapping(value, "'stop'")
     _known(mapping, STOP_KEYS, "'stop'")
@@ -274,6 +309,9 @@ def parse_moot(data: object, *, path: Path | None = None) -> MootSpec:
     if roles["scribe"] is not None and shared is None:
         raise MootSpecError("'scribe' keeps the shared folder, and this moot has none")
     draft = _draft(mapping, shared)
+    judge = _judge(mapping, folder)
+    if judge is not None and order == "open":
+        raise MootSpecError(JUDGE_OPEN)
     return MootSpec(
         name=_text(mapping, "name", "the moot"),
         opening=_text(mapping, "opening", "the moot"),
@@ -290,6 +328,7 @@ def parse_moot(data: object, *, path: Path | None = None) -> MootSpec:
         president=roles["president"],
         scribe=roles["scribe"],
         draft=draft,
+        judge=judge,
     )
 
 

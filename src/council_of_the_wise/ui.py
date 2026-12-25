@@ -57,10 +57,10 @@ from opentelemetry import trace
 
 from . import avatars
 from .cli import CANNOT_RUN, _going_on, _summary, _writable
-from .moot import Seat, StopRequested, check_seats, earlier_turns, run, seats_for
+from .moot import Seat, StopRequested, check_seats, earlier_turns, judges, run, seats_for
 from .open_order import Door
 from .shared import files_in
-from .spec import ORDERS, MootSpec, Order, read_moot
+from .spec import JUDGE_OPEN, ORDERS, MootSpec, Order, read_moot
 from .tracing import exporting, started_in
 from .transcript import Record, Transcript
 
@@ -178,15 +178,19 @@ class _Rounds:
 
     A seat that speaks again starts the next round, unless it's taking back the turn it just failed,
     as a moot stopped on a failed turn gives it back. Seats that come and go change a round's length
-    with them.
+    with them. The judge's turns fall in the round the moot is in, and start none: its name is given
+    when the moot is known, and learned from its turns when only a transcript is.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, judges: Iterable[str] = ()) -> None:
         self.round = 1
         self._spoken: set[str] = set()
         self._last: Record | None = None
+        self._judges = set(judges)
 
     def _starts(self, speaker: str) -> bool:
+        if speaker in self._judges:
+            return False
         taken_back = self._last is not None and self._last.speaker == speaker and not self._last.ok
         return speaker in self._spoken and not taken_back
 
@@ -196,12 +200,20 @@ class _Rounds:
 
     def add(self, record: Record) -> int:
         """Count the turn, and say its round."""
+        if record.judge:
+            self._judges.add(record.speaker)
+            return self.round
         if self._starts(record.speaker):
             self.round += 1
             self._spoken = set()
         self._spoken.add(record.speaker)
         self._last = record
         return self.round
+
+
+def _judge_named(spec: MootSpec) -> tuple[str, ...]:
+    """The judge's name, when the moot has one."""
+    return () if spec.judge is None else (spec.judge.name,)
 
 
 def _numbered(records: Iterable[Record], rounds: _Rounds | None = None) -> list[Event]:
@@ -328,6 +340,7 @@ class Bench:
         self._rounds = _Rounds()  # the running moot's, for each turn and the next
         self._order: Order | None = None  # the running moot's order, and its file's
         self._file_order: Order | None = None
+        self._judged = False  # whether the running moot has a judge, which keeps it round-robin
         self._switch_to: Order | None = None  # the order asked for, once the run in this one ends
 
     @property
@@ -439,7 +452,8 @@ class Bench:
             "limit": spec.stop.turns if limit is None else limit,
             "president": spec.president,
             "scribe": spec.scribe,
-            "avatars": _avatars([spec.host, *(seat.name for seat in seats)]),
+            "judge": None if spec.judge is None else spec.judge.name,
+            "avatars": _avatars([spec.host, *(seat.name for seat in seats), *_judge_named(spec)]),
         }
 
     def _queue_event(self, name: str) -> Event:
@@ -478,7 +492,7 @@ class Bench:
                 spec = read_moot(path)
                 transcript = Transcript(Path(path).parent / f"{spec.name}.jsonl")
                 seats = seats_for(spec, self._load)
-                check_seats(seats)
+                check_seats([*seats, *judges(spec, self._load)])
                 about = self._about(spec, path, transcript, seats)
                 earlier = earlier_turns(spec, transcript)
                 if not _writable(transcript.path):
@@ -487,7 +501,7 @@ class Bench:
                 event = {
                     "kind": "loaded",
                     **about,
-                    "turns": _numbered(earlier),
+                    "turns": _numbered(earlier, _Rounds(_judge_named(spec))),
                     "going_on": _going_on(spec, transcript.path, earlier),
                 }
         except CANNOT_RUN as error:
@@ -595,7 +609,7 @@ class Bench:
             def opened() -> None:
                 seats = [Seat(p, agents[p.agent]) for p in held.participants]
                 with self._changed:
-                    self._rounds = _Rounds()  # counted again from the transcript
+                    self._rounds = _Rounds(_judge_named(held))  # counted again from the transcript
                     self._show(
                         {"kind": "opened", **self._about(held, path, transcript, seats, turns)}
                     )
@@ -624,6 +638,7 @@ class Bench:
                 with self._changed:
                     self._door = door
                     self._order, self._file_order = held.order, spec.order
+                    self._judged = spec.judge is not None
                     if (
                         door is not None and self._stopping
                     ):  # Stop during the switch: it stops at once
@@ -671,6 +686,7 @@ class Bench:
                 self._running = False
                 self._door = None
                 self._order = self._file_order = self._switch_to = None
+                self._judged = False
                 self._keep_left(door)
                 self._gone.clear()  # every seat open again next time, as a resumed moot's are
                 self._emit(over)
@@ -798,6 +814,8 @@ class Bench:
             to = chosen or self._file_order
             if to is None or (self._switch_to is None and to == self._order):
                 return None  # it's in that order already
+            if to == "open" and self._judged:
+                return JUDGE_OPEN
             self._switch_to = to
             if self._door is not None:
                 self._door.finish()

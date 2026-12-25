@@ -348,10 +348,11 @@ function showOpening(about) {
                    p.name === about.scribe ? "scribe" : null].filter(Boolean);
     return roles.length ? `${p.name} (${roles.join(", ")})` : p.name;
   });
+  if (about.judge) names.push(`${about.judge} (judge, out of the order)`);
   const how = open ? " Open: everyone replies at once." : "";
   $("who").textContent = `${about.moot}: ${names.join(", ")}.${how} Transcript: ${about.transcript}`;
   Object.assign(faces, about.avatars || {});
-  roster(about.participants.map((p) => p.name));
+  roster([...about.participants.map((p) => p.name), ...(about.judge ? [about.judge] : [])]);
   addTurn({turn: 0, speaker: about.host, text: about.opening, ok: true});
   persons = new Set(about.participants.filter((p) => p.person).map((p) => p.name));
   buildSeats(about.participants.filter((p) => p.person));
