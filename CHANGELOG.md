@@ -23,6 +23,8 @@ its GitHub release notes.
 
 ### Added
 
+- The bench's Stop shows its wait: the button reads "Stopping…" and the line under the turns names
+  the seats still writing, says what becomes of their replies, and counts the seconds
 - The bench's tab icon: two speech bubbles in its greens
 - The bench's count: beside the title, the turns a moot has taken of the most it takes, and in
   round-robin the round it's on

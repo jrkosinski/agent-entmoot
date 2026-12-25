@@ -299,8 +299,9 @@ in the file are still drawn.
 An open moot shows which seats are writing, or looking again at a reply others crossed. A person's
 message goes in as soon as it's sent, with no turn to wait for and no countdown; what they send
 before the moot starts goes in when it does. Stop takes effect once the replies in progress are
-done, and drops them; a message sent as it stops is kept for the next run, in the order it was
-sent. Leave stops the moot waiting on the person, and it can end quiet.
+done, and drops them. Until then the button reads "Stopping…" and the page names the seats it's
+waiting on, counting the seconds. A message sent as it stops is kept for the next run, in the order
+it was sent. Leave stops the moot waiting on the person, and it can end quiet.
 
 Order, beside Turns and Pace, overrides the moot file's order for a run, and changing it during a
 run switches the moot to the other order. Round-robin ends as Stop ends it, once the turn in
