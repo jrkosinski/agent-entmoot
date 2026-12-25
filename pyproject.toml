@@ -1,5 +1,5 @@
 [project]
-name = "agent-entmoot"
+name = "council-of-the-wise"
 version = "0.0.1"
 description = "Agents in conversation at a set pace, with a transcript of what each said and did."
 readme = "README.md"
@@ -30,10 +30,10 @@ otel = [
 ]
 
 [project.urls]
-Repository = "https://github.com/jrkosinski/agent-entmoot"
+Repository = "https://github.com/jrkosinski/council-of-the-wise"
 
 [project.scripts]
-agent-entmoot = "agent_entmoot.cli:main"
+council = "council_of_the_wise.cli:main"
 
 # agentcommons isn't on PyPI yet: pinned to a commit of its repo until it is, then a version.
 [tool.uv.sources]
@@ -47,7 +47,7 @@ build-backend = "uv_build"
 required-version = ">=0.13,<0.14"
 
 [tool.uv.build-backend]
-module-name = "agent_entmoot"
+module-name = "council_of_the_wise"
 
 [tool.ruff]
 line-length = 100
@@ -81,7 +81,7 @@ convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D103"]
-"src/agent_entmoot/cli.py" = ["T20"]
+"src/council_of_the_wise/cli.py" = ["T20"]
 
 [tool.mypy]
 strict = true
@@ -104,7 +104,7 @@ filterwarnings = ["error"]
 
 [tool.coverage.run]
 branch = true
-source = ["agent_entmoot"]
+source = ["council_of_the_wise"]
 
 [tool.coverage.report]
 show_missing = true

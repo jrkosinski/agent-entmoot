@@ -22,10 +22,10 @@ from agent_commons import (
     parse_spec,
 )
 
-from agent_entmoot import Record, Transcript, read_moot, run
-from agent_entmoot.moot import MootCannotRunError, participants_of
-from agent_entmoot.spec import MootSpec, Participant, Stop
 from conftest import failing_loader
+from council_of_the_wise import Record, Transcript, read_moot, run
+from council_of_the_wise.moot import MootCannotRunError, participants_of
+from council_of_the_wise.spec import MootSpec, Participant, Stop
 
 
 def ticking() -> tuple[list[float], object]:

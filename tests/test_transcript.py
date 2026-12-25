@@ -6,8 +6,8 @@ import json
 from datetime import date
 from pathlib import Path
 
-from agent_entmoot import Record, Transcript, render
-from agent_entmoot.transcript import cut
+from council_of_the_wise import Record, Transcript, render
+from council_of_the_wise.transcript import cut
 
 TURN = Record(
     moot="m",

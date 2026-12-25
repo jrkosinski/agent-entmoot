@@ -36,12 +36,13 @@ from opentelemetry.util.types import Attributes, AttributeValue
 if TYPE_CHECKING:
     from opentelemetry.sdk.trace import TracerProvider as SdkTracerProvider
 
-NAME = "agent_entmoot"
-SERVICE = "agent-entmoot"
+NAME = "council_of_the_wise"
+SERVICE = "council-of-the-wise"
 ENDPOINTS = ("OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
 PROTOCOLS = ("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "OTEL_EXPORTER_OTLP_PROTOCOL")  # first wins
 NEEDS_EXTRA = (
-    "{endpoint} is set, but sending spans needs the otel extra: pip install 'agent-entmoot[otel]'"
+    "{endpoint} is set, but sending spans needs the otel extra: "
+    "pip install 'council-of-the-wise[otel]'"
 )
 WRONG_PROTOCOL = "{name} is {protocol}, but the command sends spans over http/protobuf only"
 CARRIED = ("TRACEPARENT", "TRACESTATE")  # a trace in the environment, as W3C names it

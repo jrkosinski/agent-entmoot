@@ -1,20 +1,20 @@
-# Agent Entmoot
+# Council of the Wise
 
-[![CI](https://github.com/jrkosinski/agent-entmoot/actions/workflows/ci.yml/badge.svg)](https://github.com/jrkosinski/agent-entmoot/actions/workflows/ci.yml)
+[![CI](https://github.com/jrkosinski/council-of-the-wise/actions/workflows/ci.yml/badge.svg)](https://github.com/jrkosinski/council-of-the-wise/actions/workflows/ci.yml)
 
 Agents in conversation at a set pace, with a transcript of what each said and did.
 
-An Entmoot is Tolkien's gathering of Ents, who take three days to agree that it's worth saying good
-morning. This one is faster, but the pace is yours to set. You name the participants (each an
+The Council of the Wise is Tolkien's name for the White Council, which met a few times an age and
+took a century to act. This one meets when you say, and the pace is yours to set. You name the participants (each an
 [agent-commons](https://github.com/jrkosinski/agent-commons) spec: a prompt and a model, a
 context pod, anything with a backend), who speaks when, how fast, and when it stops.
 The scheduler turns them, hands each the conversation so far, and writes every turn to a JSONL
 transcript that renders as Markdown.
 
 ```sh
-pip install agent-entmoot
-agent-entmoot run examples/hello/moot.yaml
-agent-entmoot render examples/hello/hello.jsonl
+pip install council-of-the-wise
+council run examples/hello/moot.yaml
+council render examples/hello/hello.jsonl
 ```
 
 ```
@@ -32,7 +32,7 @@ agent-entmoot render examples/hello/hello.jsonl
 The moot spec, the scheduler (round-robin, or open with every seat replying at once), the transcript
 and its render work, with a command line.
 Participants run on any agent-commons backend: scripted, headless Claude Code (`claude`),
-pydantic-ai, a context pod (`pod`), or a person at the terminal (`human`). `agent-entmoot ui`
+pydantic-ai, a context pod (`pod`), or a person at the terminal (`human`). `council ui`
 serves the bench, a page for running moots and taking a person's seat. `examples/hello` runs
 offline on scripted agents, and `examples/with-you` seats you beside two agents on Claude Code.
 `examples/three-voices` is two agents on Claude Code and one context pod, ten turns: it needs Claude
@@ -43,9 +43,9 @@ own, named in `moot.yaml`. `check` doesn't start that pod, and Claude Code goes 
 that won't start, so try `pod-server <folder>` once first.
 
 ```sh
-agent-entmoot check examples/three-voices/moot.yaml   # asks each backend whether it can run
-agent-entmoot run examples/three-voices/moot.yaml
-agent-entmoot render examples/three-voices/three-voices.jsonl -o three-voices.md
+council check examples/three-voices/moot.yaml   # asks each backend whether it can run
+council run examples/three-voices/moot.yaml
+council render examples/three-voices/three-voices.jsonl -o three-voices.md
 ```
 
 `check` loads every participant's agent and runs its backend's own check, with the tools the moot
@@ -54,7 +54,7 @@ clashes with one of the agent's own shows before anything is spent; `run` does t
 first turn, and names every participant that can't run. A granted tool the participant's backend
 can't offer is left out, not refused: a pod brings its own, and Claude Code takes MCP servers only.
 A granted server's `command` and `args` beginning `./` or `../` are relative to the moot file.
-Participants on pydantic-ai need `pip install 'agent-entmoot[pydantic-ai]'`; the other backends
+Participants on pydantic-ai need `pip install 'council-of-the-wise[pydantic-ai]'`; the other backends
 come with the package.
 
 A participant the moot renames (`name:`) takes that name in the conversation, so its backend knows
@@ -88,7 +88,7 @@ cut_actions_at: 4000              # characters kept of each text in an action's 
 shared: shared                    # the seats' shared folder; ./shared when left out, false for none
 ```
 
-An unknown key is refused. `agent-entmoot check moot.yaml` loads every participant and says whether
+An unknown key is refused. `council check moot.yaml` loads every participant and says whether
 the moot can run.
 
 ## The Run
@@ -107,7 +107,7 @@ and is the same speaker's when the moot goes on.
 
 ```python
 from pathlib import Path
-from agent_entmoot import Transcript, read_moot, run
+from council_of_the_wise import Transcript, read_moot, run
 
 outcome = run(read_moot("examples/hello/moot.yaml"), Transcript(Path("hello.jsonl")))
 outcome.turns, outcome.stopped_by  # 7, "phrase"
@@ -205,7 +205,7 @@ terminal `select` can watch, which Windows' console isn't: there `check` and `ru
 with one. The example's guest has one.
 
 ```sh
-agent-entmoot run examples/with-you/moot.yaml
+council run examples/with-you/moot.yaml
 ```
 
 ```
@@ -247,7 +247,7 @@ left out.
 
 ## The Bench
 
-`agent-entmoot ui` serves the bench, a page on this machine for trying moots by hand. It loads a moot
+`council ui` serves the bench, a page on this machine for trying moots by hand. It loads a moot
 file (checked as `check` checks it, with the turns its transcript already holds) or a transcript to
 read, takes the turns and pace to override, and starts and stops the moot, showing each turn as it's
 taken: who's speaking, what they said, the model and tokens, and each action with its input and
@@ -257,7 +257,7 @@ round of the turn being taken. A seat that speaks again starts the next round, u
 back the turn it failed when the moot stopped.
 
 ```sh
-agent-entmoot ui examples/with-you/moot.yaml    # opens the page; --no-browser prints its address
+council ui examples/with-you/moot.yaml    # opens the page; --no-browser prints its address
 ```
 
 A person's seat is taken at the page in place of the terminal. The person can send at any time:
@@ -344,11 +344,11 @@ sampled parent.
 To send the spans to a collector, install the `otel` extra and say where in the usual variables:
 
 ```sh
-pip install 'agent-entmoot[otel]'
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 agent-entmoot run moot.yaml
+pip install 'council-of-the-wise[otel]'
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 council run moot.yaml
 ```
 
-The command sends over OTLP/HTTP, as service `agent-entmoot` unless `OTEL_SERVICE_NAME` says
+The command sends over OTLP/HTTP, as service `council-of-the-wise` unless `OTEL_SERVICE_NAME` says
 otherwise, and the exporter reads the other `OTEL_EXPORTER_OTLP_*` settings itself. It sends nothing
 when `OTEL_TRACES_EXPORTER` leaves out `otlp`, and says so when the protocol asked for isn't
 `http/protobuf`. It sets the program's provider, so anything else that speaks OpenTelemetry in the
@@ -364,7 +364,7 @@ and the moot's trace id with the turn's span id. The trace fields use OpenTeleme
 `gen_ai.usage.input_tokens`), the same ones context pods write to their telemetry, so a reader can
 join the two by trace id. Unlike telemetry, the transcript holds the text; that's its purpose.
 
-`agent-entmoot render t.jsonl` writes it as Markdown: a heading per turn with its time and model,
+`council render t.jsonl` writes it as Markdown: a heading per turn with its time and model,
 the turn's text quoted (so no line of a reply can pass for a heading), the actions under each, and a
 tally at the end.
 
@@ -412,7 +412,7 @@ that isn't on main, a tag that doesn't match the version, and a version with no 
 Then it builds the package, checks its metadata, publishes it to PyPI through trusted publishing,
 and creates the GitHub release with the changelog section as its notes. `docs/decisions/0003` says
 why it works this way. PyPI has to know the publisher before the first release: project
-`agent-entmoot`, this repo, workflow `release.yml`, environment `pypi`.
+`council-of-the-wise`, this repo, workflow `release.yml`, environment `pypi`.
 
 ## License
 

@@ -27,10 +27,10 @@ from opentelemetry.trace import (
     TraceState,
 )
 
-from agent_entmoot import StopRequested, Transcript, read_moot, run
-from agent_entmoot.cli import main
-from agent_entmoot.tracing import exporting, root_sampled, started_in
 from conftest import failing_loader
+from council_of_the_wise import StopRequested, Transcript, read_moot, run
+from council_of_the_wise.cli import main
+from council_of_the_wise.tracing import exporting, root_sampled, started_in
 
 CALLER = SpanContext(trace_id=0x5CA1AB1E << 96, span_id=0x0DDBA11 << 32, is_remote=False)
 
@@ -126,11 +126,11 @@ def test_with_an_sdk_the_spans_are_real(
         r.span_id for r in transcript
     ]
     first = turns[0].attributes or {}
-    assert first["agent_entmoot.turn"] == 1
-    assert first["agent_entmoot.speaker"] == "greeter"
+    assert first["council_of_the_wise.turn"] == 1
+    assert first["council_of_the_wise.speaker"] == "greeter"
     assert first["gen_ai.request.model"] == "watched"
     assert (first["gen_ai.usage.input_tokens"], first["gen_ai.usage.output_tokens"]) == (5, 3)
-    assert (moot.attributes or {})["agent_entmoot.moot"] == "hello"
+    assert (moot.attributes or {})["council_of_the_wise.moot"] == "hello"
 
 
 def test_a_turn_with_no_model_names_none(
@@ -164,12 +164,16 @@ def test_a_turn_that_costs_a_seat_says_so(
     run(spec, Transcript(tmp_path / "t.jsonl"), load=failing_loader, tracer=tracer)
     finished = exporter.get_finished_spans()
     turn = next(s for s in finished if s.name == "turn 1")
-    assert dict(turn.attributes or {})["agent_entmoot.unseated"] is True
+    assert dict(turn.attributes or {})["council_of_the_wise.unseated"] is True
     moot = next(s for s in finished if s.name == "moot hello")
     assert moot.status.status_code is StatusCode.ERROR
     assert moot.status.description == "stopped with every seat lost"
-    assert dict(moot.attributes or {})["agent_entmoot.stopped_by"] == "failures"
-    assert dict(moot.attributes or {})["agent_entmoot.unseated"] == ("greeter", "skeptic", "bard")
+    assert dict(moot.attributes or {})["council_of_the_wise.stopped_by"] == "failures"
+    assert dict(moot.attributes or {})["council_of_the_wise.unseated"] == (
+        "greeter",
+        "skeptic",
+        "bard",
+    )
 
 
 def test_a_moot_stopped_by_a_failure_says_so(
@@ -180,8 +184,11 @@ def test_a_moot_stopped_by_a_failure_says_so(
     moot = next(s for s in exporter.get_finished_spans() if s.name == "moot hello")
     assert moot.status.status_code is StatusCode.ERROR
     attributes = moot.attributes or {}
-    assert attributes["agent_entmoot.stopped_by"] == "error"
-    assert (attributes["agent_entmoot.turns"], attributes["agent_entmoot.failed"]) == (1, 1)
+    assert attributes["council_of_the_wise.stopped_by"] == "error"
+    assert (attributes["council_of_the_wise.turns"], attributes["council_of_the_wise.failed"]) == (
+        1,
+        1,
+    )
 
 
 def test_a_moot_that_ends_well_says_how(
@@ -191,7 +198,7 @@ def test_a_moot_that_ends_well_says_how(
     run(read_moot(hello), Transcript(tmp_path / "t.jsonl"), turns=2, tracer=tracer)
     moot = next(s for s in exporter.get_finished_spans() if s.name == "moot hello")
     assert moot.status.status_code is StatusCode.UNSET
-    assert (moot.attributes or {})["agent_entmoot.stopped_by"] == "turns"
+    assert (moot.attributes or {})["council_of_the_wise.stopped_by"] == "turns"
 
 
 def test_a_moot_inside_a_sampled_span_keeps_it_sampled(hello: Path, tmp_path: Path) -> None:
@@ -310,7 +317,7 @@ def test_a_propagator_that_isnt_installed_doesnt_stop_the_command(
     }
     for command in (["check"], ["run", "--turns", "1", "--quiet", "--transcript", str(out)]):
         done = subprocess.run(
-            [sys.executable, "-m", "agent_entmoot.cli", command[0], str(hello), *command[1:]],
+            [sys.executable, "-m", "council_of_the_wise.cli", command[0], str(hello), *command[1:]],
             capture_output=True,
             text=True,
             env=env,
@@ -463,7 +470,7 @@ def test_without_the_extra_it_says_which(
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:1/v1/traces")
     with exporting() as tracer:
         assert tracer is None
-    assert "pip install 'agent-entmoot[otel]'" in capsys.readouterr().err
+    assert "pip install 'council-of-the-wise[otel]'" in capsys.readouterr().err
 
 
 class _Collector(BaseHTTPRequestHandler):
@@ -500,7 +507,9 @@ def _traces(received: list[tuple[str, bytes]]) -> bytes:
 
 @pytest.mark.enable_socket
 @pytest.mark.allow_hosts(["127.0.0.1"])
-@pytest.mark.parametrize(("given", "service"), [(None, b"agent-entmoot"), ("moots", b"moots")])
+@pytest.mark.parametrize(
+    ("given", "service"), [(None, b"council-of-the-wise"), ("moots", b"moots")]
+)
 def test_the_command_sends_the_moots_spans_where_the_environment_says(
     hello: Path,
     tmp_path: Path,
@@ -519,8 +528,8 @@ def test_the_command_sends_the_moots_spans_where_the_environment_says(
     records = list(Transcript(out))
     assert bytes.fromhex(records[0].trace_id) in sent
     assert all(bytes.fromhex(r.span_id) in sent for r in records)
-    assert service in sent  # the environment's name for the service, else agent-entmoot
-    assert (b"agent-entmoot" in sent) == (given is None)
+    assert service in sent  # the environment's name for the service, else council-of-the-wise
+    assert (b"council-of-the-wise" in sent) == (given is None)
 
 
 @pytest.mark.enable_socket
@@ -567,16 +576,16 @@ def test_a_resumed_moot_is_a_trace_of_its_own_linked_to_the_last_turn(
     transcript = Transcript(tmp_path / "t.jsonl")
     first = run(read_moot(hello), transcript, turns=2, tracer=tracer)
     fresh = next(s for s in exporter.get_finished_spans() if s.name == "moot hello")
-    assert "agent_entmoot.resumed_after" not in (fresh.attributes or {})
+    assert "council_of_the_wise.resumed_after" not in (fresh.attributes or {})
     assert not fresh.links
     last = list(transcript)[-1]
     exporter.clear()
     second = run(read_moot(hello), transcript, turns=4, tracer=tracer)
     moot = next(s for s in exporter.get_finished_spans() if s.name == "moot hello")
     assert second.trace_id != first.trace_id
-    assert (moot.attributes or {})["agent_entmoot.resumed_after"] == 2
-    assert (moot.attributes or {})["agent_entmoot.turns"] == 2  # this run's, the trace's own
-    assert (moot.attributes or {})["agent_entmoot.failed"] == 0
+    assert (moot.attributes or {})["council_of_the_wise.resumed_after"] == 2
+    assert (moot.attributes or {})["council_of_the_wise.turns"] == 2  # this run's, the trace's own
+    assert (moot.attributes or {})["council_of_the_wise.failed"] == 0
     [link] = moot.links
     assert (
         trace.format_trace_id(link.context.trace_id),
@@ -619,5 +628,5 @@ def test_a_moot_stopped_on_request_is_no_error(
     assert not any(s.events for s in finished)
     moot = next(s for s in finished if s.name == "moot hello")
     assert moot.attributes is not None
-    assert moot.attributes["agent_entmoot.turns"] == 1
-    assert moot.attributes["agent_entmoot.stopped_by"] == "request"
+    assert moot.attributes["council_of_the_wise.turns"] == 1
+    assert moot.attributes["council_of_the_wise.stopped_by"] == "request"

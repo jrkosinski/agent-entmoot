@@ -4,7 +4,7 @@ Decided 2026-12-19. When a person can send was changed the same day by 0012.
 
 ## Decision
 
-`agent-entmoot ui` serves the bench, a page on this machine that loads a moot or a transcript, runs
+`council ui` serves the bench, a page on this machine that loads a moot or a transcript, runs
 and stops the moot, and shows its turns. It's part of this package, on the standard library.
 
 A person's seat is taken at the page. They can type at any time and send only on their turn. Their

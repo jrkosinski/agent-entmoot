@@ -6,7 +6,7 @@ import re
 import tomllib
 from pathlib import Path
 
-import agent_entmoot
+import council_of_the_wise
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -14,11 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_version_is_the_declared_one() -> None:
     with (ROOT / "pyproject.toml").open("rb") as file:
         declared = tomllib.load(file)["project"]["version"]
-    assert agent_entmoot.__version__ == declared
+    assert council_of_the_wise.__version__ == declared
 
 
 def test_the_package_ships_its_types() -> None:
-    assert (Path(agent_entmoot.__file__).parent / "py.typed").exists()
+    assert (Path(council_of_the_wise.__file__).parent / "py.typed").exists()
 
 
 def test_changelog_has_an_unreleased_section() -> None:

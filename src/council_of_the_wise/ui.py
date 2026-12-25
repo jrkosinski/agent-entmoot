@@ -1,6 +1,6 @@
 """The bench: a page on this machine that runs a moot, shows its turns and seats a person.
 
-`agent-entmoot ui` serves it. The page picks a moot file (or a transcript, to read), sets its turns
+`council ui` serves it. The page picks a moot file (or a transcript, to read), sets its turns
 and pace, starts and stops it, and shows each turn as it arrives. A person's seat (an agent on the
 `human` backend) is taken at the page: the person can send at any time. What they send between their
 turns is queued, and posted as one message when their turn comes. With nothing queued they're asked,
@@ -71,7 +71,7 @@ PERSON_OPTIONS = frozenset({"show", "wait"})
 MAX_WAIT = 86_400  # seconds, as the terminal's: a day
 LARGEST_SHARED = 1_000_000  # bytes of a shared file the page is sent: a plan, not a dump
 KEEP_ALIVE = 15  # seconds between the event stream's comments when nothing happens
-TOKEN_HEADER = "X-Entmoot-Token"
+TOKEN_HEADER = "X-Council-Token"
 RETRY_EVERY = 3600  # seconds between tries at a usage limit that gives no reset time
 RESET_MARGIN = 60  # seconds after a limit's reset time before its turn is tried again
 JUST_PAST = timedelta(hours=12)  # a reset time this recent is read as past, not as the next one
@@ -741,8 +741,8 @@ class Bench:
                 reset, until = None, now + timedelta(seconds=RETRY_EVERY)
             shown = until.isoformat(timespec="seconds")
             trace.get_current_span().add_event(
-                "agent_entmoot.usage_limit",
-                {"agent_entmoot.retry_at": shown, "exception.message": said},
+                "council_of_the_wise.usage_limit",
+                {"council_of_the_wise.retry_at": shown, "exception.message": said},
             )
             self._emit(
                 {

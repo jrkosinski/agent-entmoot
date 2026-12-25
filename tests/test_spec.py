@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 from agent_commons import Capability
 
-from agent_entmoot import MootSpec, MootSpecError, Participant, Stop, parse_moot, read_moot
-from agent_entmoot.spec import DEFAULT_CUT_ACTIONS_AT, DEFAULT_FAILURES_IN_A_ROW
 from conftest import EXAMPLES
+from council_of_the_wise import MootSpec, MootSpecError, Participant, Stop, parse_moot, read_moot
+from council_of_the_wise.spec import DEFAULT_CUT_ACTIONS_AT, DEFAULT_FAILURES_IN_A_ROW
 
 WHOLE = "'failures_in_a_row' must be a whole number, one or more"
 CHARACTERS = "'cut_actions_at' must be a whole number of characters, one or more"

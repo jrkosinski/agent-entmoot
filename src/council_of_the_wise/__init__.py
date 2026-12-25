@@ -16,7 +16,7 @@ from .moot import Outcome, StopRequested, run
 from .spec import MootSpec, MootSpecError, Participant, Stop, parse_moot, read_moot
 from .transcript import Record, Transcript, render
 
-__version__ = version("agent-entmoot")
+__version__ = version("council-of-the-wise")
 
 __all__ = [
     "MootSpec",

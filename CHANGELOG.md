@@ -7,6 +7,12 @@ its GitHub release notes.
 
 ## [Unreleased]
 
+### Changed
+
+- Renamed from agent-entmoot: the package is `council-of-the-wise`, the module `council_of_the_wise`,
+  and the command `council`. A conversation is still a moot, and its file is still `moot.yaml`. The
+  bench's token header is `X-Council-Token` (decision 0016)
+
 ### Added
 
 - The bench's tab icon: two speech bubbles in its greens
@@ -30,7 +36,7 @@ its GitHub release notes.
   is given it to write in through `POD_WRITE_FOLDERS`, and each turn's record lists the files it
   added, changed or removed. The bench lists the folder and opens its files, drawing Markdown and
   Mermaid diagrams
-- `agent-entmoot ui`: the bench, a page on this machine that loads a moot or a transcript, runs and
+- `council ui`: the bench, a page on this machine that loads a moot or a transcript, runs and
   stops the moot, and shows each turn as it's taken. A person's seat is taken there: they can send
   at any time, what they send between their turns is posted as one message at the next, and
   `options.wait` is a countdown to Send when they're asked. The page is light or dark as the system
@@ -75,7 +81,7 @@ its GitHub release notes.
 - A `pydantic-ai` extra, for participants on agent-commons' pydantic-ai backend
 - The moot is an OpenTelemetry span and each turn a span inside it; the transcript's ids are the
   spans', and a participant speaks inside its turn's span, so a context pod joins the moot's trace
-- An `otel` extra: with it, the `agent-entmoot run` command sends the spans to the collector
+- An `otel` extra: with it, the `council run` command sends the spans to the collector
   `OTEL_EXPORTER_OTLP_ENDPOINT` names, over OTLP/HTTP, unless `OTEL_TRACES_EXPORTER` leaves OTLP out
 
 ### Changed
@@ -123,10 +129,10 @@ The first version, as the repo started.
   turns, a failed turn recorded and the moot stopped or continued
 - The transcript: one JSON line a turn with the text, actions, model, tokens and OpenTelemetry
   trace fields, and a Markdown render
-- The `agent-entmoot` command: `check`, `run` and `render`
+- The `council-of-the-wise` command: `check`, `run` and `render`
 - An example moot of three scripted agents that runs offline
 - The tooling: uv, ruff, mypy strict, pytest with the network blocked, pre-commit with gitleaks,
   CI on every pull request, Dependabot, and a tag-driven release through trusted publishing
 
-[Unreleased]: https://github.com/jrkosinski/agent-entmoot/compare/v0.0.1...HEAD
-[0.0.1]: https://github.com/jrkosinski/agent-entmoot/releases/tag/v0.0.1
+[Unreleased]: https://github.com/jrkosinski/council-of-the-wise/compare/v0.0.1...HEAD
+[0.0.1]: https://github.com/jrkosinski/council-of-the-wise/releases/tag/v0.0.1

@@ -12,11 +12,11 @@ from typing import Any
 import pytest
 from agent_commons import Agent, AgentSpec, Capability, Message, Turn, agent_from, load
 
-from agent_entmoot import Record, Transcript, read_moot, run
-from agent_entmoot.moot import seats_for
-from agent_entmoot.shared import WRITE_FOLDERS, briefing, changes, files_in
-from agent_entmoot.spec import MootSpecError, parse_moot
-from agent_entmoot.transcript import render
+from council_of_the_wise import Record, Transcript, read_moot, run
+from council_of_the_wise.moot import seats_for
+from council_of_the_wise.shared import WRITE_FOLDERS, briefing, changes, files_in
+from council_of_the_wise.spec import MootSpecError, parse_moot
+from council_of_the_wise.transcript import render
 
 # The moot file's `shared`
 
@@ -398,7 +398,7 @@ def board(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def served_bench() -> Iterator[tuple[object, str, object]]:
-    from agent_entmoot import ui
+    from council_of_the_wise import ui
 
     bench = ui.Bench()
     server = ui.serve(bench, port=0)
@@ -468,7 +468,7 @@ def test_the_bench_reads_nothing_outside_the_folder_and_only_text(
 def test_the_bench_refuses_a_file_too_big_to_show(
     served_bench: tuple[object, str, object], board: Path
 ) -> None:
-    from agent_entmoot import ui
+    from council_of_the_wise import ui
 
     server, token, bench = served_bench
     (board.parent / "shared" / "huge.md").write_text("x" * (ui.LARGEST_SHARED + 1), "utf-8")
@@ -488,7 +488,7 @@ def test_the_shared_folder_needs_the_token(
 def test_the_page_loads_its_renderers_pinned_and_checked() -> None:
     from importlib import resources
 
-    page = resources.files("agent_entmoot").joinpath("ui.html").read_text(encoding="utf-8")
+    page = resources.files("council_of_the_wise").joinpath("ui.html").read_text(encoding="utf-8")
     for script in ("marked@15.0.12", "dompurify@3.2.6", "mermaid@11.6.0"):
         assert f"https://cdn.jsdelivr.net/npm/{script}/" in page
     assert page.count('integrity: "sha384-') == 3
@@ -585,7 +585,7 @@ def test_a_shared_file_that_goes_before_it_is_read_is_not_found(
 def test_the_page_keeps_a_diagrams_source_and_fetches_no_outside_images() -> None:
     from importlib import resources
 
-    page = resources.files("agent_entmoot").joinpath("ui.html").read_text(encoding="utf-8")
+    page = resources.files("council_of_the_wise").joinpath("ui.html").read_text(encoding="utf-8")
     assert "dataset.source" in page  # a diagram that fails shows its source, not its labels
     assert (
         '<meta http-equiv="Content-Security-Policy" content="img-src \'self\' data: blob:">' in page

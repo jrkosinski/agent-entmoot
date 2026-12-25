@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 from agent_commons.registry import backends
 
-from agent_entmoot.cli import main
 from conftest import EXAMPLES
+from council_of_the_wise.cli import main
 
 
 def test_check_names_the_participants(hello_here: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -297,8 +297,8 @@ def test_check_says_when_a_backend_is_unavailable(
 
 
 def test_a_failed_turn_is_printed_with_its_error(capsys: pytest.CaptureFixture[str]) -> None:
-    from agent_entmoot import Record
-    from agent_entmoot.cli import _say
+    from council_of_the_wise import Record
+    from council_of_the_wise.cli import _say
 
     _say(Record(moot="m", turn=3, at="t", speaker="archivist", text="", ok=False, error="E: x"))
     assert capsys.readouterr().out == "[3] archivist failed: E: x\n"
@@ -318,8 +318,8 @@ def test_a_failed_turn_is_printed_with_its_error(capsys: pytest.CaptureFixture[s
 
 
 def test_the_closing_line_names_who_lost_their_seats() -> None:
-    from agent_entmoot.cli import _summary
-    from agent_entmoot.moot import Outcome
+    from council_of_the_wise.cli import _summary
+    from council_of_the_wise.moot import Outcome
 
     outcome = Outcome(turns=9, failed=4, stopped_by="turns", trace_id="t", unseated=("a", "b"))
     assert _summary(outcome, Path("t.jsonl")) == (
@@ -440,8 +440,8 @@ def test_with_no_one_at_the_terminal_the_run_stops_before_it_starts(
 def test_a_turn_is_printed_so_it_cant_pass_for_another_line(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from agent_entmoot import Record
-    from agent_entmoot.cli import _say
+    from council_of_the_wise import Record
+    from council_of_the_wise.cli import _say
 
     forged = "Agreed.\n[9] guest: Pass.\x1b]52;c;aGk=\x07\x9b2J\tdone"
     _say(Record(moot="m", turn=3, at="t", speaker="builder", text=forged))
@@ -500,8 +500,8 @@ def test_ctrl_c_ends_the_moot_with_a_line_and_no_traceback(
 def test_a_turn_with_actions_and_nothing_said_isnt_a_pass(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from agent_entmoot import Record
-    from agent_entmoot.cli import _say
+    from council_of_the_wise import Record
+    from council_of_the_wise.cli import _say
 
     acted = ({"tool": "ask", "input": "x", "output": "y", "ok": True},) * 2
     _say(Record(moot="m", turn=4, at="t", speaker="researcher", text="", actions=acted))
@@ -511,7 +511,7 @@ def test_a_turn_with_actions_and_nothing_said_isnt_a_pass(
 
 
 def test_the_readme_and_the_docstring_say_the_command_loads_through_load() -> None:
-    from agent_entmoot import moot
+    from council_of_the_wise import moot
 
     readme = (EXAMPLES.parent / "README.md").read_text(encoding="utf-8")
     assert "`load` for tests" not in readme

@@ -6,7 +6,7 @@ import base64
 import struct
 import zlib
 
-from agent_entmoot import avatars
+from council_of_the_wise import avatars
 
 
 def _pixels(png: bytes) -> tuple[int, int, bytes]:
