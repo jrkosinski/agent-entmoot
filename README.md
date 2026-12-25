@@ -33,19 +33,27 @@ The moot spec, the scheduler (round-robin, or open with every seat replying at o
 and its render work, with a command line.
 Participants run on any agent-commons backend: scripted, headless Claude Code (`claude`),
 pydantic-ai, a context pod (`pod`), or a person at the terminal (`human`). `council ui`
-serves the bench, a page for running moots and taking a person's seat. `examples/hello` runs
-offline on scripted agents, and `examples/with-you` seats you beside two agents on Claude Code.
-`examples/three-voices` is two agents on Claude Code and one context pod, ten turns: it needs Claude
-Code logged in and a pod of your own, named in `agents/archivist.yaml`. In `examples/the-records`
-an agent on Claude Code is granted a pod as an MCP server by the moot and asks it before answering;
-its calls are the turn's actions. It needs context-pods' `pod-server` on the PATH and a pod of your
-own, named in `moot.yaml`. `check` doesn't start that pod, and Claude Code goes on without a server
-that won't start, so try `pod-server <folder>` once first.
+serves the bench, a page for running moots and taking a person's seat.
+
+The examples, by what they need:
+
+| Example | Needs | What it shows |
+|---|---|---|
+| `examples/hello` | Nothing: it runs offline | Three scripted agents in turn, stopped by a phrase |
+| `examples/with-you` | Claude Code logged in, and a terminal | You at the terminal beside two agents on Claude Code |
+| `examples/three-voices` | Claude Code logged in, and a context pod of your own | Two agents on Claude Code and a pod as the third seat, ten turns |
+| `examples/the-records` | Claude Code logged in, context-pods' `pod-server` on the PATH, and a pod of your own | An agent granted a pod as an MCP server by the moot, its calls recorded as the turn's actions |
+
+The last two need a context pod, which comes from
+[context-pods](https://github.com/jrkosinski/context-pods). It isn't public yet; until it is, those
+two run only where you already have a pod. Name yours in `agents/archivist.yaml` for three-voices
+and in `moot.yaml` for the-records. `check` doesn't start the-records' pod, and Claude Code goes on
+without a server that won't start, so try `pod-server <folder>` once first.
 
 ```sh
-council check examples/three-voices/moot.yaml   # asks each backend whether it can run
-council run examples/three-voices/moot.yaml
-council render examples/three-voices/three-voices.jsonl -o three-voices.md
+council check examples/with-you/moot.yaml   # asks each backend whether it can run
+council run examples/with-you/moot.yaml
+council render examples/with-you/with-you.jsonl -o with-you.md
 ```
 
 `check` loads every participant's agent and runs its backend's own check, with the tools the moot

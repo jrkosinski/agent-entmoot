@@ -1,6 +1,8 @@
 # Milestone 1: two prompt-only agents on headless Claude Code and one context pod, round-robin, ten
 # turns. Needs Claude Code logged in, and a pod of your own: set `pod` in agents/archivist.yaml to
 # its folder. Spends a little of the Claude Code login's usage; Haiku keeps it small.
+# context-pods (github.com/jrkosinski/context-pods) isn't public yet: without a pod of your own,
+# start with examples/hello or examples/with-you.
 name: three-voices
 opening: >-
   What should a small conversation platform for agents build next, now that its agents can call

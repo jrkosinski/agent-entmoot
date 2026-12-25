@@ -15,6 +15,8 @@ its GitHub release notes.
 
 ### Changed
 
+- The README lists the examples by what they need, those that run without a context pod first,
+  and the two that need one say so
 - Renamed from agent-entmoot: the package is `council-of-the-wise`, the module `council_of_the_wise`,
   and the command `council`. A conversation is still a moot, and its file is still `moot.yaml`. The
   bench's token header is `X-Council-Token` (decision 0016)
