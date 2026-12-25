@@ -3,6 +3,17 @@
 What building this uncovered and didn't settle, by date. An entry leaves once a decision record or
 a change answers it.
 
+## 2026-12-25
+
+- **A Claude Code seat can't move the draft on.** In the first live run, on Haiku, both seats gave
+  their position and answer every turn and both said they had no file tools to change the draft. It
+  changes only through a pod seat, a seat whose tools reach the folder, or a person; otherwise
+  positions pile up on a draft nobody edits
+- **Agreement isn't checked against the answer.** A seat can say `Draft: agree` and give an answer
+  that isn't the draft's. Nothing compares the two
+- **Nothing counts the positions yet.** Who agrees is recorded per turn; a stop rule that reads it is
+  pc-wrfb
+
 ## 2026-12-23
 
 - **A round is counted, not recorded.** The transcript keeps turns, not rounds, and the bench works

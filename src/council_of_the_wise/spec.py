@@ -26,6 +26,8 @@
                                     # result the transcript keeps; 4000 when left out
     shared: shared                  # a folder every seat is told of and a pod seat may write in,
                                     # relative to this file; ./shared when left out, false for none
+    draft: plan.md                  # a file in the shared folder that holds the moot's current
+                                    # answer; each turn is shown it and says where it stands
 
 An unknown key is refused.
 """
@@ -51,12 +53,14 @@ DEFAULT_CUT_ACTIONS_AT = 4000  # a pod's answer whole, most times; a file it rea
 WHOLE_FAILURES = "'failures_in_a_row' must be a whole number, one or more"
 WHOLE_CHARACTERS = "'cut_actions_at' must be a whole number of characters, one or more"
 SHARED_FOLDER = "'shared' must be a folder's path, or false for no shared folder"
+DRAFT_INSIDE = "'draft' must name a file inside the shared folder, by its path in it"
+DRAFT_NEEDS_SHARED = "'draft' is a file in the shared folder, and this moot has none"
 DEFAULT_SHARED = "shared"  # beside the moot file
 MOST_MINUTES = 525_600.0 * 100  # a century: past that, a time limit is no limit
 
 KNOWN_KEYS = frozenset(
     {"name", "opening", "host", "participants", "order", "pace", "stop", "on_error"}
-    | {"failures_in_a_row", "cut_actions_at", "shared", "president", "scribe"}
+    | {"failures_in_a_row", "cut_actions_at", "shared", "president", "scribe", "draft"}
 )
 PARTICIPANT_KEYS = frozenset({"agent", "name", "tools"})
 STOP_KEYS = frozenset({"turns", "phrase", "minutes"})
@@ -102,11 +106,17 @@ class MootSpec:
     shared: Path | None = None  # the shared folder, resolved; None for none
     president: str | None = None  # the seat that keeps the conversation orderly
     scribe: str | None = None  # the seat that keeps the record in the shared folder
+    draft: Path | None = None  # the file in the shared folder that holds the current answer
 
     def __post_init__(self) -> None:
-        """The counts checked here too, for a spec built in code."""
+        """The counts and the draft checked here too, for a spec built in code."""
         _count(self.failures_in_a_row, WHOLE_FAILURES)
         _count(self.cut_actions_at, WHOLE_CHARACTERS)
+        if self.draft is not None:
+            if self.shared is None:
+                raise MootSpecError(DRAFT_NEEDS_SHARED)
+            if self.draft == self.shared or not self.draft.is_relative_to(self.shared):
+                raise MootSpecError(DRAFT_INSIDE)
 
 
 def _count(value: object, refusal: str) -> int:
@@ -167,6 +177,22 @@ def _shared(mapping: Mapping[str, Any], folder: Path | None) -> Path | None:
             raise MootSpecError("'shared' is relative, and a moot with no file has no folder")
         path = folder / path
     return path.resolve()
+
+
+def _draft(mapping: Mapping[str, Any], shared: Path | None) -> Path | None:
+    """The draft's path, resolved inside the shared folder; None when the moot names none."""
+    if "draft" not in mapping:
+        return None
+    if shared is None:
+        raise MootSpecError(DRAFT_NEEDS_SHARED)
+    value = mapping["draft"]
+    if not isinstance(value, str) or not value.strip() or Path(value).is_absolute():
+        raise MootSpecError(DRAFT_INSIDE)
+    inside = shared.resolve()
+    path = (inside / value).resolve()
+    if path == inside or not path.is_relative_to(inside):
+        raise MootSpecError(DRAFT_INSIDE)
+    return shared / path.relative_to(inside)
 
 
 def _tools(value: object, what: str, folder: Path | None) -> tuple[Capability, ...]:
@@ -246,6 +272,7 @@ def parse_moot(data: object, *, path: Path | None = None) -> MootSpec:
     shared = _shared(mapping, folder)
     if roles["scribe"] is not None and shared is None:
         raise MootSpecError("'scribe' keeps the shared folder, and this moot has none")
+    draft = _draft(mapping, shared)
     return MootSpec(
         name=_text(mapping, "name", "the moot"),
         opening=_text(mapping, "opening", "the moot"),
@@ -261,6 +288,7 @@ def parse_moot(data: object, *, path: Path | None = None) -> MootSpec:
         shared=shared,
         president=roles["president"],
         scribe=roles["scribe"],
+        draft=draft,
     )
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .draft import name_of
 from .spec import MootSpec
 
 
@@ -27,6 +28,11 @@ def note(spec: MootSpec, name: str) -> str | None:
             " as they come up. The others can write there too. Say in your message which files you"
             " changed."
         )
+        if spec.draft is not None and spec.shared is not None:
+            said[-1] += (
+                f" The draft, {name_of(spec.draft, spec.shared)}, is yours to keep: change it as"
+                " the conversation agrees, so it always holds the current answer."
+            )
     return "\n\n".join(said) or None
 
 

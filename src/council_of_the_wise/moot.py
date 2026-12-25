@@ -16,6 +16,7 @@ from agent_commons import load as load_agent
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 
+from . import draft as drafting
 from . import roles, tracing
 from . import shared as sharing
 from .spec import MootSpec, Participant
@@ -159,6 +160,25 @@ def _take(
     )
 
 
+def stands(spec: MootSpec, record: Record, span: trace.Span) -> Record:
+    """The record with where its turn stands on the draft, from its text, in a moot with one."""
+    if spec.draft is None or not record.ok:
+        return record
+    agreement, answer = drafting.position(record.text)
+    if agreement is None and answer is None:
+        return record
+    if agreement is not None:
+        span.set_attribute("council_of_the_wise.agreement", agreement)
+    return replace(record, agreement=agreement, answer=answer)
+
+
+def briefed_on_draft(spec: MootSpec, agent: Agent) -> Agent:
+    """The agent told the draft and asked where it stands, in a moot with one; a person isn't."""
+    if spec.draft is None or spec.shared is None:
+        return agent
+    return sharing.briefed(agent, drafting.briefing(spec.draft, spec.shared))
+
+
 def _sound(record: Record) -> bool:
     """Whether a record read back has the kinds of values a turn is written with."""
     named = (record.moot, record.speaker, record.text, record.trace_id, record.span_id)
@@ -277,7 +297,9 @@ def run(
 
     With a shared folder, each agent is told at the start of its turn where it is and what's in it,
     once it's there, and the turn's record says which of its files changed while the turn was taken
-    (`shared`). The folder is made before the first turn when a pod seat is given it to write in.
+    (`shared`). With a draft, each agent is told its text too, and asked where it stands; what the
+    turn says is kept in its record (`agreement`, `answer`): see `draft`. The folder is made before
+    the first turn when a pod seat is given it to write in.
 
     Under `on_error: continue`, a participant whose turns fail `failures_in_a_row` times running
     loses its seat, and the others go on in the same order; with no one left, the moot stops.
@@ -391,12 +413,14 @@ def run(
                     before_turn = sharing.files_in(folder)
                     if folder.is_dir():  # one that isn't there yet is nothing to tell of
                         agent = sharing.briefed(agent, sharing.briefing(folder, last))
+                agent = briefed_on_draft(spec, agent)
                 try:
                     record = _take(spec, turn, at, seat, agent, messages, span)
                 except StopRequested:
                     span.set_attribute("council_of_the_wise.not_taken", True)
                     stopped_by = "request"
                     break
+                record = stands(spec, record, span)
                 if folder is not None:
                     changed = sharing.changes(before_turn, sharing.files_in(folder))
                     if changed:

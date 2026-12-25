@@ -9,6 +9,10 @@ its GitHub release notes.
 
 ### Added
 
+- The draft: `draft` in the moot file names a file in the shared folder that holds the current
+  answer. Each agent is shown it at the start of its turn and asked to end with `Draft: agree` or
+  `Draft: disagree` and an `Answer:` line, which the turn's record keeps as `agreement` and
+  `answer`. The render and the bench show where each turn stands
 - Main protected: changes only through pull requests whose CI checks pass, and release tags made
   only by an admin, as GitHub rulesets in `.github/rulesets/`; the `pypi` environment deploys only
   from a release tag

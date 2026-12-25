@@ -94,6 +94,7 @@ on_error: continue                # skip a failed turn; stop, the default, ends 
 failures_in_a_row: 3              # under continue, a participant failing this many running is out
 cut_actions_at: 4000              # characters kept of each text in an action's input and result
 shared: shared                    # the seats' shared folder; ./shared when left out, false for none
+draft: plan.md                    # a file in the shared folder holding the current answer
 ```
 
 An unknown key is refused. `council check moot.yaml` loads every participant and says whether
@@ -253,6 +254,28 @@ removed. That's seen by looking at the folder before the turn and after it, not 
 agent: a file a person changes meanwhile is put down to the turn too. Hidden files and links are
 left out.
 
+## The Draft
+
+A conversation working something out needs one thing to agree on, and the last message isn't it.
+`draft` names a file in the shared folder that holds the moot's current answer; it needs a shared
+folder, and a path that leads out of it is refused. Left out, a moot has no draft.
+
+Each agent is shown the draft at the start of its turn, after the shared folder's briefing: its
+path, and its text, up to a length, or that it hasn't been written yet. It's asked to end its
+message with two lines:
+
+```
+Draft: agree
+Answer: sell the install
+```
+
+The first is where it stands on the draft as it was shown; the second, its own answer in a line.
+Both are read back into the turn's record, `agreement` and `answer`, so who stands where can be
+seen without reading every turn. The lines stay in the text, since the transcript is what was said.
+A turn that gives neither has neither. A person isn't asked, but what they type is read the same
+way. The scribe is told the draft is theirs to keep; any seat that can write in the folder can
+change it, and the turn's record shows it changed like any other file.
+
 ## The Bench
 
 `council ui` serves the bench, a page on this machine for trying moots by hand. It loads a moot
@@ -367,8 +390,9 @@ that provider to do the sending.
 ## The Transcript
 
 One JSON object a line, one line a turn: the moot, the turn number, the time, the speaker, the text,
-the actions taken (tool, input, output), what changed in the shared folder, the model, the tokens,
-and the moot's trace id with the turn's span id. The trace fields use OpenTelemetry's names (`trace.id`, `span.id`,
+the actions taken (tool, input, output), what changed in the shared folder, where the turn stands on
+the draft and its answer (with a draft, when it gave them), the model, the tokens, and the moot's
+trace id with the turn's span id. The trace fields use OpenTelemetry's names (`trace.id`, `span.id`,
 `gen_ai.usage.input_tokens`), the same ones context pods write to their telemetry, so a reader can
 join the two by trace id. Unlike telemetry, the transcript holds the text; that's its purpose.
 
