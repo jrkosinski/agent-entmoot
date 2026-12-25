@@ -29,6 +29,8 @@ it was.
   can't
 - The draft's text goes in the agent's instructions each turn, cut at a length, as the shared
   folder's briefing does. It isn't something anyone said, and it isn't written to the transcript
+- A seat is asked for a position only when it was shown the draft's text. One that isn't written
+  yet, can't be read, or isn't UTF-8 text gets the ask for an answer alone
 - A position is on the draft as it was shown at the start of the turn. A seat that changes the draft
   in its turn and agrees is agreeing with what it was shown; the turn's `shared` shows the change
 - Off unless named. The scribe keeps several files, and guessing which is the draft would be wrong

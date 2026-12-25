@@ -44,6 +44,7 @@ from opentelemetry.trace import Status, StatusCode
 
 from . import roles, tracing
 from . import shared as sharing
+from .draft import is_tag
 from .moot import (
     Clock,
     Doing,
@@ -89,9 +90,14 @@ def second_look(came: int, draft: str) -> str:
 def keeps_quiet(text: str) -> bool:
     """Whether a reply keeps its seat quiet: nothing, or the quiet word alone.
 
-    A bracketed line after it, which a pod adds with its cost, doesn't count.
+    A bracketed line after it, which a pod adds with its cost, doesn't count, and nor do the draft's
+    tag lines after the quiet word, which a seat asked for them may add out of habit. The tag lines
+    alone are a position, said: not quiet.
     """
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    said_lines = [line.strip() for line in text.splitlines() if line.strip()]
+    lines = [line for line in said_lines if not is_tag(line)]
+    if said_lines and not lines:
+        return False
     while len(lines) > 1 and TRAILER.fullmatch(lines[-1]):
         lines.pop()
     said = " ".join(lines).strip(QUIET_MARKS).strip()

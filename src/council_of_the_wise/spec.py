@@ -115,7 +115,8 @@ class MootSpec:
         if self.draft is not None:
             if self.shared is None:
                 raise MootSpecError(DRAFT_NEEDS_SHARED)
-            if self.draft == self.shared or not self.draft.is_relative_to(self.shared):
+            outside = ".." in self.draft.parts or not self.draft.is_relative_to(self.shared)
+            if self.draft == self.shared or outside:
                 raise MootSpecError(DRAFT_INSIDE)
 
 

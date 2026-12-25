@@ -270,6 +270,9 @@ Answer: sell the install
 ```
 
 The first is where it stands on the draft as it was shown; the second, its own answer in a line.
+A seat that wasn't shown the text, because it isn't written yet or can't be read, is asked for the
+answer only, and a seat keeping quiet in an open moot leaves both out. A draft that isn't UTF-8
+text isn't shown.
 Both are read back into the turn's record, `agreement` and `answer`, so who stands where can be
 seen without reading every turn. The lines stay in the text, since the transcript is what was said.
 A turn that gives neither has neither. A person isn't asked, but what they type is read the same
