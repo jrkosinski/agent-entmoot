@@ -7,6 +7,12 @@ its GitHub release notes.
 
 ## [Unreleased]
 
+### Added
+
+- Main protected: changes only through pull requests whose CI checks pass, and release tags made
+  only by an admin, as GitHub rulesets in `.github/rulesets/`; the `pypi` environment deploys only
+  from a release tag
+
 ### Changed
 
 - Renamed from agent-entmoot: the package is `council-of-the-wise`, the module `council_of_the_wise`,

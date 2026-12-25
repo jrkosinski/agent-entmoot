@@ -120,8 +120,6 @@ a change answers it.
 
 ## 2026-12-12
 
-- **Main isn't protected.** The rules in `CONTRIBUTING.md` are held by review until branch
-  protection is switched on, which needs the first CI run so the check names exist
 - **PyPI's trusted publisher isn't set up**, and agent-commons isn't on PyPI, so this package can't
   be published until it is: a PyPI package can't depend on a git commit
 - **Turn orders.** Round-robin only. A moderator agent that picks the next speaker, and a free order
