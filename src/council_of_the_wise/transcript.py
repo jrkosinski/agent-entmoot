@@ -41,6 +41,8 @@ class Record:
     shared: tuple[dict[str, str], ...] = ()  # what the turn changed in the shared folder; in an
     # open moot, what changed there since the turn before
     read: int | None = None  # in an open moot, the last turn its writer had read
+    agreement: bool | None = None  # with a draft, whether the turn said it agrees with it
+    answer: str | None = None  # with a draft, the turn's own answer, in a line
 
     def to_json(self) -> str:
         """The record as one JSON line, under OpenTelemetry's field names where it has them."""
@@ -52,8 +54,9 @@ class Record:
             data["shared"] = list(data["shared"])
         else:
             del data["shared"]
-        if data["read"] is None:  # said only of an open moot's turns
-            del data["read"]
+        for said_only_when_given in ("read", "agreement", "answer"):
+            if data[said_only_when_given] is None:
+                del data[said_only_when_given]
         for own, otel in FIELD_NAMES.items():
             data[otel] = data.pop(own)
         return json.dumps(data, ensure_ascii=False, sort_keys=True)
@@ -140,6 +143,16 @@ class Transcript:
             return iter([Record.from_json(line) for line in file if line.strip()])
 
 
+def _stands(t: Record) -> str | None:
+    """Where a turn stands on the draft and its answer, as the render says it; None for neither."""
+    said = []
+    if t.agreement is not None:
+        said.append(f"On the draft: {'agrees' if t.agreement else 'disagrees'}.")
+    if t.answer:
+        said.append(f"Answer: {t.answer}")
+    return " ".join(said) or None
+
+
 def render(records: Iterable[Record]) -> str:
     """The transcript as Markdown: a heading per turn, and a tally at the end."""
     turns = list(records)
@@ -175,6 +188,9 @@ def render(records: Iterable[Record]) -> str:
         if t.shared:
             files = ", ".join(f"`{c.get('file')}` {c.get('change')}" for c in t.shared)
             out.extend(["", f"- Shared folder: {files}"])
+        stands = _stands(t)
+        if stands:
+            out.extend(["", f"- {stands}"])
         out.append("")
     tokens = sum(t.input_tokens + t.output_tokens for t in turns)
     failed = sum(1 for t in turns if not t.ok)

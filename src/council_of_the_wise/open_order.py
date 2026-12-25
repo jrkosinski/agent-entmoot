@@ -44,6 +44,7 @@ from opentelemetry.trace import Status, StatusCode
 
 from . import roles, tracing
 from . import shared as sharing
+from .draft import is_tag
 from .moot import (
     Clock,
     Doing,
@@ -52,7 +53,9 @@ from .moot import (
     StopRequested,
     Watcher,
     _record,
+    briefed_on_draft,
     out_of_time,
+    stands,
 )
 from .spec import MootSpec
 from .transcript import FIELD_NAMES, Record, Transcript, kept
@@ -87,9 +90,14 @@ def second_look(came: int, draft: str) -> str:
 def keeps_quiet(text: str) -> bool:
     """Whether a reply keeps its seat quiet: nothing, or the quiet word alone.
 
-    A bracketed line after it, which a pod adds with its cost, doesn't count.
+    A bracketed line after it, which a pod adds with its cost, doesn't count, and nor do the draft's
+    tag lines after the quiet word, which a seat asked for them may add out of habit. The tag lines
+    alone are a position, said: not quiet.
     """
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    said_lines = [line.strip() for line in text.splitlines() if line.strip()]
+    lines = [line for line in said_lines if not is_tag(line)]
+    if said_lines and not lines:
+        return False
     while len(lines) > 1 and TRAILER.fullmatch(lines[-1]):
         lines.pop()
     said = " ".join(lines).strip(QUIET_MARKS).strip()
@@ -302,6 +310,7 @@ class _Room:
         """Write a turn, and see to what it ends; the caller holds the lock and the turn's span."""
         turn = self.turn + 1
         record = _record(self.spec, turn, self.now(), seat, span, shared=self._changed(), **fields)
+        record = stands(self.spec, record, span)
         span.update_name(f"turn {turn}")
         span.set_attribute("council_of_the_wise.turn", turn)
         if chair is not None:
@@ -400,7 +409,7 @@ class _Room:
         if self.folder is not None and self.folder.is_dir():
             briefing = sharing.briefing(self.folder, self.last, who=False)
             agent = sharing.briefed(agent, briefing)
-        return agent
+        return briefed_on_draft(self.spec, agent)
 
     def _call(self, seat: Seat, messages: Sequence[Message], *more: str) -> Turn:
         return self._agent(seat, *more).run(messages, seat.participant.tools)
