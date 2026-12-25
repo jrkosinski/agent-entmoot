@@ -297,8 +297,10 @@ one. On course, it replies `PASS`, and nothing is written. Drifted, it writes on
 moot back, which is a turn: it goes in the transcript marked `judge`, every seat reads it next, and
 it counts toward `stop.turns`. It reads only when a seat's turn is left to hear it. A read that
 fails is written as a failed turn and the moot goes on, whatever `on_error` says; the judge holds no
-seat to lose, and its line can't end the moot at the phrase. The reads are counted from the
-transcript, so a moot that goes on reads where it would have run whole.
+seat to lose, and its line can't end the moot at the phrase. What it changes in the shared folder
+is its turn's, as a seat's is; a pass that changed something is written as a turn with no text. The
+reads are counted from the transcript, so a moot that goes on reads where it would have run whole.
+A person can't judge: nothing asks them out of the order.
 
 A judge is for round-robin. An open moot has no turns to read after, and one with a judge is
 refused, from the file and from the bench's order switch alike. `check` loads the judge's agent and

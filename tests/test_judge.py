@@ -443,3 +443,140 @@ def test_the_judge_reading_is_shown_in_the_round_the_moot_is_in() -> None:
     rounds.add(Record(moot="m", turn=3, at="t", speaker="judge", text="x", judge=True))
     assert rounds.of("judge") == 1
     assert rounds.of("ann") == 2
+
+
+# After the review
+
+
+def test_a_person_cannot_be_the_judge(tmp_path: Path) -> None:
+    spec = _moot(tmp_path)
+    (tmp_path / "jude.yaml").write_text(
+        "name: jude\nbackend: human\ninstructions: Judge.\n", encoding="utf-8"
+    )
+    transcript = Transcript(tmp_path / "m.jsonl")
+    with pytest.raises(ValueError, match="person"):
+        run(spec, transcript)
+    with pytest.raises(ValueError, match="person"):
+        participants_of(spec)
+    assert list(transcript) == []
+
+
+class Writing(Saying):
+    """Says its lines, and the judge writes `file` in the shared folder as it reads."""
+
+    def __init__(self, lines: dict[str, list[str]], seen: Seen, file: Path) -> None:
+        super().__init__(lines, seen)
+        self.file = file
+
+    def run(
+        self, spec: AgentSpec, messages: Sequence[Message], tools: Sequence[Capability]
+    ) -> Turn:
+        """The line, after the judge's write."""
+        if spec.name == "judge":
+            self.file.write_text(f"read {len(self.seen)}", encoding="utf-8")
+        return super().run(spec, messages, tools)
+
+
+@pytest.mark.parametrize("said", ["PASS", "Back to it."])
+def test_a_file_the_judge_changes_is_recorded_on_its_turn(tmp_path: Path, said: str) -> None:
+    spec = _moot(tmp_path)
+    assert spec.shared is not None
+    spec.shared.mkdir()
+    seen: Seen = []
+    lines = {"ann": ["a1", "a2"], "bob": ["b1", "b2"], "judge": [said]}
+    plan = spec.shared / "plan.md"
+
+    def loader(path: Path) -> Agent:
+        return agent_from(load(path).spec, using=Writing(lines, seen, plan))
+
+    transcript = Transcript(tmp_path / "m.jsonl")
+    run(spec, transcript, load=loader, turns=4)
+    records = list(transcript)
+    assert [r.speaker for r in records] == ["ann", "bob", "judge", "ann"]
+    judged = records[2]
+    assert judged.judge
+    assert judged.shared == ({"file": "plan.md", "change": "added"},)
+    assert judged.text == ("" if said == "PASS" else said)  # a pass that wrote says nothing
+    assert records[3].shared == ()  # the next seat's turn isn't given the judge's change
+    told = seen[3][1]
+    assert "plan.md" in told
+    assert "judge" in told[told.index("plan.md") :]  # the briefing names who changed it
+
+
+def test_a_seat_owed_its_failed_turn_keeps_it_past_a_judges_line(tmp_path: Path) -> None:
+    spec = _moot(tmp_path)  # on_error: stop
+    lines = {"ann": ["a1", "a2"], "bob": ["FAIL", "b2"], "judge": ["Back to it."]}
+    transcript = Transcript(tmp_path / "m.jsonl")
+    loader = _saying(lines, [])
+    run(spec, transcript, load=loader)
+
+    def stop_at_the_judge(record: Record) -> None:
+        if record.judge:
+            raise StopRequested
+
+    run(spec, transcript, load=loader, watch=stop_at_the_judge)
+    run(spec, transcript, load=loader, turns=4)
+    assert [(r.speaker, r.ok) for r in transcript] == [
+        ("ann", True),
+        ("bob", False),
+        ("judge", True),
+        ("bob", True),  # bob's failed turn is given back, past the judge's line
+    ]
+
+
+def test_the_pace_comes_between_a_judges_line_and_the_next_turn(tmp_path: Path) -> None:
+    spec = replace(_moot(tmp_path), pace=7.0)
+    slept: list[tuple[str, float]] = []
+    lines = {"ann": ["a1", "a2"], "bob": ["b1"], "judge": ["Back to it."]}
+    transcript = Transcript(tmp_path / "m.jsonl")
+
+    def sleep(seconds: float) -> None:
+        slept.append((list(transcript)[-1].speaker, seconds))
+
+    run(spec, transcript, load=_saying(lines, []), sleep=sleep, turns=4)
+    assert slept == [("ann", 7.0), ("bob", 7.0), ("judge", 7.0)]
+
+
+def test_no_turn_starts_once_a_read_runs_past_the_time_limit(tmp_path: Path) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    spec = _moot(tmp_path)
+    spec = replace(spec, stop=replace(spec.stop, minutes=5))
+    clock = [datetime(2026, 12, 25, tzinfo=UTC)]
+
+    class Slow(Saying):
+        def run(
+            self, spec: AgentSpec, messages: Sequence[Message], tools: Sequence[Capability]
+        ) -> Turn:
+            if spec.name == "judge":
+                clock[0] += timedelta(minutes=10)  # the read takes long
+            return super().run(spec, messages, tools)
+
+    lines = {"ann": ["a1", "a2"], "bob": ["b1"], "judge": ["PASS"]}
+
+    def loader(path: Path) -> Agent:
+        return agent_from(load(path).spec, using=Slow(lines, []))
+
+    transcript = Transcript(tmp_path / "m.jsonl")
+    outcome = run(spec, transcript, load=loader, now=lambda: clock[0])
+    assert [r.speaker for r in transcript] == ["ann", "bob"]
+    assert outcome.stopped_by == "time"
+
+
+def test_a_read_stopped_says_so_in_its_span(tmp_path: Path) -> None:
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    lines = {"ann": ["a1"], "bob": ["b1"], "judge": ["STOP"]}
+    run(
+        _moot(tmp_path),
+        Transcript(tmp_path / "m.jsonl"),
+        load=_saying(lines, []),
+        tracer=provider.get_tracer("test"),
+    )
+    (read,) = [s for s in exporter.get_finished_spans() if s.name.startswith("judge ")]
+    assert dict(read.attributes or {})["council_of_the_wise.not_taken"] is True

@@ -60,7 +60,7 @@ from .cli import CANNOT_RUN, _going_on, _summary, _writable
 from .moot import Seat, StopRequested, check_seats, earlier_turns, judges, run, seats_for
 from .open_order import Door
 from .shared import files_in
-from .spec import ORDERS, MootSpec, Order, read_moot
+from .spec import JUDGE_OPEN, ORDERS, MootSpec, Order, read_moot
 from .tracing import exporting, started_in
 from .transcript import Record, Transcript
 
@@ -340,6 +340,7 @@ class Bench:
         self._rounds = _Rounds()  # the running moot's, for each turn and the next
         self._order: Order | None = None  # the running moot's order, and its file's
         self._file_order: Order | None = None
+        self._judged = False  # whether the running moot has a judge, which keeps it round-robin
         self._switch_to: Order | None = None  # the order asked for, once the run in this one ends
 
     @property
@@ -637,6 +638,7 @@ class Bench:
                 with self._changed:
                     self._door = door
                     self._order, self._file_order = held.order, spec.order
+                    self._judged = spec.judge is not None
                     if (
                         door is not None and self._stopping
                     ):  # Stop during the switch: it stops at once
@@ -684,6 +686,7 @@ class Bench:
                 self._running = False
                 self._door = None
                 self._order = self._file_order = self._switch_to = None
+                self._judged = False
                 self._keep_left(door)
                 self._gone.clear()  # every seat open again next time, as a resumed moot's are
                 self._emit(over)
@@ -811,6 +814,8 @@ class Bench:
             to = chosen or self._file_order
             if to is None or (self._switch_to is None and to == self._order):
                 return None  # it's in that order already
+            if to == "open" and self._judged:
+                return JUDGE_OPEN
             self._switch_to = to
             if self._door is not None:
                 self._door.finish()

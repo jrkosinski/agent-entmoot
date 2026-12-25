@@ -9,8 +9,10 @@ or writes one line steering the moot back. That line is a turn: it goes in the t
 only when a seat's turn is left to hear its line.
 
 A read that fails is written as a failed turn, and the moot goes on whatever `on_error` says: the
-judge holds no seat to lose. Its line can't end the moot at the phrase. The reads are counted from
-the transcript, so a moot that goes on reads after the same turns it would have run whole.
+judge holds no seat to lose. Its line can't end the moot at the phrase. What it changes in the
+shared folder is its turn's; a pass that changed something is a turn with no text. The reads are
+counted from the transcript, so a moot that goes on reads after the same turns it would have run
+whole. A person can't judge: nothing asks them out of the order.
 
 Round-robin only: an open moot has no turns to read after (`JUDGE_OPEN`).
 """

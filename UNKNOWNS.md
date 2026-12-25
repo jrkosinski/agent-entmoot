@@ -14,8 +14,9 @@ a change answers it.
   its question than one without hasn't been compared
 - **The judge doesn't read the draft.** It's told the draft's name, and a Claude Code judge can't
   open the shared folder. It judges the conversation, and the draft only as the seats quote it
-- **A pass costs a call and leaves no trace in the transcript.** Its span says it kept quiet. A moot
-  stopped between a pass and the next seat's turn reads again when it goes on
+- **A pass costs a call and leaves no trace in the transcript,** unless it changed the shared folder.
+  Its span says it kept quiet. A moot stopped between a pass and the next seat's turn reads again
+  when it goes on
 
 - **A Claude Code seat can't move the draft on.** In the first live run, on Haiku, both seats gave
   their position and answer every turn and both said they had no file tools to change the draft. It
