@@ -9,6 +9,10 @@ its GitHub release notes.
 
 ### Added
 
+- The judge: `judge` in the moot file names an agent out of the order that reads the moot after
+  every `every` turns of the seats, against its opening question. On course it keeps quiet;
+  drifted, it writes one line steering the moot back, a turn marked `judge` in the record. For
+  round-robin only. `check` and the bench load and check it with the seats
 - The draft: `draft` in the moot file names a file in the shared folder that holds the current
   answer. Each agent is shown it at the start of its turn and asked to end with `Draft: agree` or
   `Draft: disagree` and an `Answer:` line, which the turn's record keeps as `agreement` and

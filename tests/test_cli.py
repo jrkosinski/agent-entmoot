@@ -23,6 +23,25 @@ def test_check_names_the_participants(hello_here: Path, capsys: pytest.CaptureFi
     assert out == "hello: greeter, skeptic, bard; round-robin, pace 0s, at most 9 turns\n"
 
 
+def test_check_names_the_judge_and_how_often_it_reads(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in ("ann", "jude"):
+        (tmp_path / f"{name}.yaml").write_text(
+            f"name: {name}\nbackend: scripted\ninstructions: x\noptions: {{lines: [x]}}\n",
+            encoding="utf-8",
+        )
+    moot = tmp_path / "moot.yaml"
+    moot.write_text(
+        "name: m\nopening: x\nparticipants: [{agent: ann.yaml}]\nstop: {turns: 6}\n"
+        "judge: {agent: jude.yaml, every: 3}\n",
+        encoding="utf-8",
+    )
+    assert main(["check", str(moot)]) == 0
+    out = capsys.readouterr().out
+    assert out == "m: ann; round-robin, pace 0s, at most 6 turns, read by judge every 3 turns\n"
+
+
 def test_check_reports_a_moot_that_cannot_run(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
