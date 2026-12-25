@@ -15,74 +15,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/33/75/36ee89db39bb3620d1e46fe1f6ec77d6000d30ff45345699e51b4c850e83/actionlint_py-1.7.12.25.tar.gz", hash = "sha256:83f83be4cd317c79b15cbb7022787513a6994f00bfb2dd8da02fa4e62b4f640d", size = 12438, upload-time = "2026-09-22T16:24:42.477Z" }
 
 [[package]]
-name = "agent-entmoot"
-version = "0.0.1"
-source = { editable = "." }
-dependencies = [
-    { name = "agentcommons", extra = ["pod"] },
-    { name = "opentelemetry-api" },
-    { name = "pyyaml" },
-]
-
-[package.optional-dependencies]
-otel = [
-    { name = "opentelemetry-exporter-otlp-proto-http" },
-    { name = "opentelemetry-sdk" },
-]
-pydantic-ai = [
-    { name = "agentcommons", extra = ["pydantic-ai"] },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "mypy" },
-    { name = "opentelemetry-exporter-otlp-proto-http" },
-    { name = "opentelemetry-sdk" },
-    { name = "pre-commit" },
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "pytest-socket" },
-    { name = "ruff" },
-    { name = "types-pyyaml" },
-]
-release = [
-    { name = "twine" },
-]
-workflows = [
-    { name = "actionlint-py" },
-    { name = "check-jsonschema" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "agentcommons", extras = ["pod"], git = "https://github.com/jrkosinski/agent-commons?rev=ab6f77eb7bf23266f134f031ed7c4dd49617695f" },
-    { name = "agentcommons", extras = ["pydantic-ai"], marker = "extra == 'pydantic-ai'", git = "https://github.com/jrkosinski/agent-commons?rev=ab6f77eb7bf23266f134f031ed7c4dd49617695f" },
-    { name = "opentelemetry-api", specifier = ">=1.46,<2" },
-    { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'otel'", specifier = ">=1.46,<2" },
-    { name = "opentelemetry-sdk", marker = "extra == 'otel'", specifier = ">=1.46,<2" },
-    { name = "pyyaml", specifier = ">=6.0.3,<7" },
-]
-provides-extras = ["pydantic-ai", "otel"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "mypy", specifier = ">=2.4.1" },
-    { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.46.1" },
-    { name = "opentelemetry-sdk", specifier = ">=1.46.1" },
-    { name = "pre-commit", specifier = ">=4.7.0" },
-    { name = "pytest", specifier = ">=9.2.0" },
-    { name = "pytest-cov", specifier = ">=7.1.0" },
-    { name = "pytest-socket", specifier = ">=0.8.1" },
-    { name = "ruff", specifier = ">=0.17.6" },
-    { name = "types-pyyaml", specifier = ">=6.0.12" },
-]
-release = [{ name = "twine", specifier = ">=7.0.0" }]
-workflows = [
-    { name = "actionlint-py", specifier = ">=1.7.12.25" },
-    { name = "check-jsonschema", specifier = ">=0.40.0" },
-]
-
-[[package]]
 name = "agentcommons"
 version = "0.0.1"
 source = { git = "https://github.com/jrkosinski/agent-commons?rev=ab6f77eb7bf23266f134f031ed7c4dd49617695f#ab6f77eb7bf23266f134f031ed7c4dd49617695f" }
@@ -563,6 +495,74 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d8/53/6f443c9a4a8358a93a6792e2acffb9d9d5cb0a5cfd8802644b7b1c9a02e4/colorama-0.4.6.tar.gz", hash = "sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44", size = 27697, upload-time = "2022-10-25T02:36:22.414Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl", hash = "sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6", size = 25335, upload-time = "2022-10-25T02:36:20.889Z" },
+]
+
+[[package]]
+name = "council-of-the-wise"
+version = "0.0.1"
+source = { editable = "." }
+dependencies = [
+    { name = "agentcommons", extra = ["pod"] },
+    { name = "opentelemetry-api" },
+    { name = "pyyaml" },
+]
+
+[package.optional-dependencies]
+otel = [
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-sdk" },
+]
+pydantic-ai = [
+    { name = "agentcommons", extra = ["pydantic-ai"] },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "mypy" },
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-sdk" },
+    { name = "pre-commit" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "pytest-socket" },
+    { name = "ruff" },
+    { name = "types-pyyaml" },
+]
+release = [
+    { name = "twine" },
+]
+workflows = [
+    { name = "actionlint-py" },
+    { name = "check-jsonschema" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "agentcommons", extras = ["pod"], git = "https://github.com/jrkosinski/agent-commons?rev=ab6f77eb7bf23266f134f031ed7c4dd49617695f" },
+    { name = "agentcommons", extras = ["pydantic-ai"], marker = "extra == 'pydantic-ai'", git = "https://github.com/jrkosinski/agent-commons?rev=ab6f77eb7bf23266f134f031ed7c4dd49617695f" },
+    { name = "opentelemetry-api", specifier = ">=1.46,<2" },
+    { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'otel'", specifier = ">=1.46,<2" },
+    { name = "opentelemetry-sdk", marker = "extra == 'otel'", specifier = ">=1.46,<2" },
+    { name = "pyyaml", specifier = ">=6.0.3,<7" },
+]
+provides-extras = ["pydantic-ai", "otel"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "mypy", specifier = ">=2.4.1" },
+    { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.46.1" },
+    { name = "opentelemetry-sdk", specifier = ">=1.46.1" },
+    { name = "pre-commit", specifier = ">=4.7.0" },
+    { name = "pytest", specifier = ">=9.2.0" },
+    { name = "pytest-cov", specifier = ">=7.1.0" },
+    { name = "pytest-socket", specifier = ">=0.8.1" },
+    { name = "ruff", specifier = ">=0.17.6" },
+    { name = "types-pyyaml", specifier = ">=6.0.12" },
+]
+release = [{ name = "twine", specifier = ">=7.0.0" }]
+workflows = [
+    { name = "actionlint-py", specifier = ">=1.7.12.25" },
+    { name = "check-jsonschema", specifier = ">=0.40.0" },
 ]
 
 [[package]]

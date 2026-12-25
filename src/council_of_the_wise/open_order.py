@@ -303,17 +303,19 @@ class _Room:
         turn = self.turn + 1
         record = _record(self.spec, turn, self.now(), seat, span, shared=self._changed(), **fields)
         span.update_name(f"turn {turn}")
-        span.set_attribute("agent_entmoot.turn", turn)
+        span.set_attribute("council_of_the_wise.turn", turn)
         if chair is not None:
             chair.in_a_row = 0 if record.ok else chair.in_a_row + 1
             cap = self.spec.failures_in_a_row
             if self.spec.on_error == "continue" and not record.ok and chair.in_a_row >= cap:
                 record = replace(record, unseated=True)
-                span.set_attribute("agent_entmoot.unseated", True)
+                span.set_attribute("council_of_the_wise.unseated", True)
                 chair.gone = True
                 self.unseated.append(seat.name)
         if record.shared:
-            span.set_attribute("agent_entmoot.shared_changed", [c["file"] for c in record.shared])
+            span.set_attribute(
+                "council_of_the_wise.shared_changed", [c["file"] for c in record.shared]
+            )
             self.last = sharing.last_changed([(seat.name, turn, record.shared)], self.last)
         self.transcript.append(record)
         self.turn = turn
@@ -407,7 +409,7 @@ class _Room:
         """Write a reply to what the seat has seen, look again while others post, and settle it."""
         seat = chair.seat
         name = seat.name
-        span = tracing.start(self.using, "reply", {"agent_entmoot.speaker": name})
+        span = tracing.start(self.using, "reply", {"council_of_the_wise.speaker": name})
         with trace.use_span(span, end_on_exit=True):
             draft = _Draft()
             self._tell_unlocked(name, "writing")
@@ -435,7 +437,7 @@ class _Room:
                         return self._settle(chair, span, draft, seen, turns)
                     now_seen, now_turns = list(self.messages), list(self.turn_of)
                 looks += 1
-                span.set_attribute("agent_entmoot.looks", looks)
+                span.set_attribute("council_of_the_wise.looks", looks)
                 self._tell_unlocked(name, "looking again")
                 try:
                     draft.add(
@@ -447,7 +449,7 @@ class _Room:
                     raise
                 except Exception as error:  # the reply it had stands
                     span.add_event(
-                        "agent_entmoot.second_look_failed",
+                        "council_of_the_wise.second_look_failed",
                         {"exception.message": f"{type(error).__name__}: {error}"},
                     )
                     looks = MOST_LOOKS
@@ -458,7 +460,7 @@ class _Room:
 
     def _dropped(self, name: str, span: trace.Span) -> Settled:
         span.update_name("dropped")
-        span.set_attribute("agent_entmoot.dropped", True)
+        span.set_attribute("council_of_the_wise.dropped", True)
         self._tell(name, "dropped")
         return "dropped"
 
@@ -478,7 +480,7 @@ class _Room:
             self._tell(name, "quiet")
             if not self._folder_changed():
                 span.update_name("quiet")
-                span.set_attribute("agent_entmoot.quiet", True)
+                span.set_attribute("council_of_the_wise.quiet", True)
                 return "quiet"
         if draft.model:
             span.set_attribute(FIELD_NAMES["model"], draft.model)
@@ -511,7 +513,7 @@ class _Room:
         seat = self.seats.get(name)
         if seat is None or name not in self.people or not text.strip():
             return
-        span = tracing.start(self.using, "turn", {"agent_entmoot.speaker": name})
+        span = tracing.start(self.using, "turn", {"council_of_the_wise.speaker": name})
         with trace.use_span(span, end_on_exit=True):
             self._post(None, seat, span, text=text, model=sharing.PERSON)
 
@@ -555,8 +557,8 @@ class _Room:
             unwritten = self._changed()  # a dropped reply's, say: the moot's span names them
             if unwritten:
                 self.moot.add_event(
-                    "agent_entmoot.shared_unwritten",
-                    {"agent_entmoot.shared_changed": [c["file"] for c in unwritten]},
+                    "council_of_the_wise.shared_unwritten",
+                    {"council_of_the_wise.shared_changed": [c["file"] for c in unwritten]},
                 )
         if self.crash is not None:
             raise self.crash

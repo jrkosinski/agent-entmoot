@@ -303,7 +303,7 @@ def run(
         if people:
             raise ValueError(
                 f"an open moot seats a person only at the bench: {', '.join(people)};"
-                " run it with agent-entmoot ui"
+                " run it with council ui"
             )
     check_seats(seats)
     earlier = earlier_turns(spec, transcript)
@@ -332,12 +332,12 @@ def run(
     in_a_row = dict.fromkeys((s.name for s in seats), 0)
     unseated: list[str] = []
     attributes: tracing.TurnAttributes = {
-        "agent_entmoot.moot": spec.name,
-        "agent_entmoot.order": spec.order,
+        "council_of_the_wise.moot": spec.name,
+        "council_of_the_wise.order": spec.order,
     }
     links: list[trace.Link] = []
     if earlier:
-        attributes["agent_entmoot.resumed_after"] = before
+        attributes["council_of_the_wise.resumed_after"] = before
         links = tracing.link_to(earlier[-1].trace_id, earlier[-1].span_id)
     done = ended(spec, earlier, most)
     if done is not None:
@@ -378,8 +378,8 @@ def run(
             seat = seated[position]
             at = now()
             said: tracing.TurnAttributes = {
-                "agent_entmoot.turn": turn,
-                "agent_entmoot.speaker": seat.name,
+                "council_of_the_wise.turn": turn,
+                "council_of_the_wise.speaker": seat.name,
             }
             span = tracing.start(using, f"turn {turn}", said)
             with trace.use_span(span, end_on_exit=True):
@@ -394,7 +394,7 @@ def run(
                 try:
                     record = _take(spec, turn, at, seat, agent, messages, span)
                 except StopRequested:
-                    span.set_attribute("agent_entmoot.not_taken", True)
+                    span.set_attribute("council_of_the_wise.not_taken", True)
                     stopped_by = "request"
                     break
                 if folder is not None:
@@ -402,14 +402,14 @@ def run(
                     if changed:
                         record = replace(record, shared=changed)
                         span.set_attribute(
-                            "agent_entmoot.shared_changed", [c["file"] for c in changed]
+                            "council_of_the_wise.shared_changed", [c["file"] for c in changed]
                         )
                         last = sharing.last_changed([(seat.name, turn, changed)], last)
                 in_a_row[seat.name] = 0 if record.ok else in_a_row[seat.name] + 1
                 cap = spec.failures_in_a_row
                 if spec.on_error == "continue" and not record.ok and in_a_row[seat.name] >= cap:
                     record = replace(record, unseated=True)
-                    span.set_attribute("agent_entmoot.unseated", True)
+                    span.set_attribute("council_of_the_wise.unseated", True)
             if record.ok:
                 messages.append(Message(seat.name, record.text))
             else:
@@ -446,11 +446,13 @@ def run(
                 if requested:
                     stopped_by = "request"
                     break
-        moot.set_attribute("agent_entmoot.turns", taken - before)  # this run's: its trace's own
-        moot.set_attribute("agent_entmoot.failed", failed)
-        moot.set_attribute("agent_entmoot.stopped_by", stopped_by)
+        moot.set_attribute(
+            "council_of_the_wise.turns", taken - before
+        )  # this run's: its trace's own
+        moot.set_attribute("council_of_the_wise.failed", failed)
+        moot.set_attribute("council_of_the_wise.stopped_by", stopped_by)
         if unseated:
-            moot.set_attribute("agent_entmoot.unseated", unseated)
+            moot.set_attribute("council_of_the_wise.unseated", unseated)
         if stopped_by == "error":
             moot.set_status(Status(StatusCode.ERROR, "stopped at a failed turn"))
         elif stopped_by == "failures":

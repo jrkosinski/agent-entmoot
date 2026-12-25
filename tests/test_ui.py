@@ -21,9 +21,9 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from agent_entmoot import avatars, moot, ui
-from agent_entmoot.cli import main
-from agent_entmoot.transcript import Record
+from council_of_the_wise import avatars, moot, ui
+from council_of_the_wise.cli import main
+from council_of_the_wise.transcript import Record
 
 Event = dict[str, Any]
 
@@ -884,8 +884,8 @@ def test_a_call_without_the_token_is_refused(served: tuple[ui.Server, str]) -> N
     assert _call(server, "GET", "/")[0] == 403
     assert _call(server, "GET", "/?token=wrong")[0] == 403
     assert _call(server, "POST", "/stop", {})[0] == 403
-    assert _call(server, "POST", "/stop", {}, {"X-Entmoot-Token": "wrong"})[0] == 403
-    assert _call(server, "POST", "/stop", {}, {"X-Entmoot-Token": token})[0] == 409
+    assert _call(server, "POST", "/stop", {}, {"X-Council-Token": "wrong"})[0] == 403
+    assert _call(server, "POST", "/stop", {}, {"X-Council-Token": token})[0] == 409
 
 
 @pytest.mark.enable_socket
@@ -901,7 +901,7 @@ def test_a_moot_is_run_and_watched_through_the_calls(
     served: tuple[ui.Server, str], hello_copy: Path
 ) -> None:
     server, token = served
-    sent = {"X-Entmoot-Token": token, "Content-Type": "application/json"}
+    sent = {"X-Council-Token": token, "Content-Type": "application/json"}
     status, body = _call(server, "POST", "/start", {"path": str(hello_copy)}, sent)
     assert (status, json.loads(body)) == (200, {"ok": True})
     connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
@@ -923,7 +923,7 @@ def test_a_moot_is_run_and_watched_through_the_calls(
 @pytest.mark.enable_socket
 def test_a_refused_call_says_why(served: tuple[ui.Server, str]) -> None:
     server, token = served
-    sent = {"X-Entmoot-Token": token}
+    sent = {"X-Council-Token": token}
     status, body = _call(server, "POST", "/send", {"name": "guest", "text": "hi"}, sent)
     assert (status, json.loads(body)) == (409, {"error": "no person here is named guest"})
     status, body = _call(server, "POST", "/start", {"path": 3}, sent)
@@ -1300,9 +1300,9 @@ def test_each_wait_is_an_event_on_the_turns_span(
     bench.join(5)
     (turn,) = [s for s in exporter.get_finished_spans() if s.name == "turn 1"]
     (waited,) = turn.events
-    assert waited.name == "agent_entmoot.usage_limit"
+    assert waited.name == "council_of_the_wise.usage_limit"
     assert waited.attributes is not None
-    assert waited.attributes["agent_entmoot.retry_at"] == _limited(events)[0]["until"]
+    assert waited.attributes["council_of_the_wise.retry_at"] == _limited(events)[0]["until"]
     assert "hit your 5-hour limit" in str(waited.attributes["exception.message"])
 
 
@@ -1355,7 +1355,7 @@ def test_unticking_the_box_during_the_wait_fails_the_turn(
 @pytest.mark.enable_socket
 def test_the_box_is_set_through_a_call(served: tuple[ui.Server, str], bench: ui.Bench) -> None:
     server, token = served
-    headers = {"X-Entmoot-Token": token, "Host": f"127.0.0.1:{server.port}"}
+    headers = {"X-Council-Token": token, "Host": f"127.0.0.1:{server.port}"}
     ticked = []
     for wait in (True, False):
         assert _call(server, "POST", "/limits", {"wait": wait}, headers)[0] == 200

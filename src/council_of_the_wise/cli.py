@@ -1,4 +1,4 @@
-"""The `agent-entmoot` command: check a moot, run it, render its transcript, or serve the bench."""
+"""The `council` command: check a moot, run it, render its transcript, or serve the bench."""
 
 from __future__ import annotations
 
@@ -217,7 +217,7 @@ def _render(path: str, out: str | None) -> int:
 
 def parser() -> argparse.ArgumentParser:
     """The command line."""
-    top = argparse.ArgumentParser(prog="agent-entmoot", description=__doc__)
+    top = argparse.ArgumentParser(prog="council", description=__doc__)
     commands = top.add_subparsers(dest="command", required=True)
     check = commands.add_parser(
         "check", help="read a moot, load its participants and ask each backend whether it can run"

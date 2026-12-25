@@ -45,7 +45,7 @@ jobs:
       - name: The wheel builds and ships its type information
         run: |
           uv build --wheel --out-dir dist
-          uv run --frozen python -m zipfile -l dist/*.whl | grep -q "agent_entmoot/py.typed"
+          uv run --frozen python -m zipfile -l dist/*.whl | grep -q "council_of_the_wise/py.typed"
 
   tests:
     name: Tests (Python ${{ matrix.python }})

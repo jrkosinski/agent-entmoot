@@ -14,12 +14,12 @@ from typing import Any
 import pytest
 from agent_commons import Agent, AgentSpec, Capability, Message, Turn, Usage, agent_from
 
-from agent_entmoot import Record, Transcript, open_order, read_moot, run
-from agent_entmoot.moot import StopRequested, seats_for
-from agent_entmoot.open_order import MOST_LOOKS, OPEN_NOTE, Door, keeps_quiet, second_look
-from agent_entmoot.roles import closes, note
-from agent_entmoot.spec import MootSpecError, parse_moot
-from agent_entmoot.transcript import render
+from council_of_the_wise import Record, Transcript, open_order, read_moot, run
+from council_of_the_wise.moot import StopRequested, seats_for
+from council_of_the_wise.open_order import MOST_LOOKS, OPEN_NOTE, Door, keeps_quiet, second_look
+from council_of_the_wise.roles import closes, note
+from council_of_the_wise.spec import MootSpecError, parse_moot
+from council_of_the_wise.transcript import render
 
 WAIT = 5  # seconds a test's thread waits for another before it gives up
 
@@ -725,7 +725,7 @@ def _scripted_open(folder: Path, *, person: bool = False) -> Path:
 
 
 def test_the_command_runs_an_open_moot(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    from agent_entmoot.cli import main
+    from council_of_the_wise.cli import main
 
     assert main(["run", str(_scripted_open(tmp_path))]) == 0
     out, err = capsys.readouterr()
@@ -739,7 +739,7 @@ def test_the_command_runs_an_open_moot(tmp_path: Path, capsys: pytest.CaptureFix
 def test_the_command_refuses_an_open_moot_with_a_person(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from agent_entmoot.cli import main
+    from council_of_the_wise.cli import main
 
     assert main(["run", str(_scripted_open(tmp_path, person=True))]) == 1
     assert "an open moot seats a person only at the bench: you" in capsys.readouterr().err
@@ -929,7 +929,7 @@ def test_the_moots_span_names_its_order(tmp_path: Path) -> None:
     _run(_open(("ann",), turns=1), Brains(always("Hi.")), tmp_path, tracer=provider.get_tracer("t"))
     (moot,) = [s for s in exporter.get_finished_spans() if s.name == "moot m"]
     assert moot.attributes is not None
-    assert moot.attributes["agent_entmoot.order"] == "open"
+    assert moot.attributes["council_of_the_wise.order"] == "open"
 
 
 def test_a_message_waiting_while_finishing_does_not_spin(
