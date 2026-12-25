@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: "`pip show council-of-the-wise`, or the commit you're on."
+      description: "The release (`uv pip list` or `pip list` names it), or the commit you're on (`git rev-parse --short HEAD`)."
     validations:
       required: true
   - type: textarea

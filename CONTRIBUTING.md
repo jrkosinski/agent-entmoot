@@ -7,14 +7,16 @@ toolchain pre-commit downloads for it, which takes a minute, once.
 
 Working on the code needs no Claude login and no model key. The tests run every agent as a fake,
 and `examples/hello` runs on scripted agents, which replay their lines and call no model
-(`uv run council run examples/hello/moot.yaml`).
+(`uv run council run examples/hello/moot.yaml`). A second run goes on from the transcript the
+first left, `examples/hello/hello.jsonl`; delete it to start over.
 
-## What's In Scope
+## What's in Scope
 
-The moot schedules turns and writes the transcript: the turn orders, the stop rules, the roles,
-the shared folder and the draft, the bench and the trace. What an agent is and how it runs belongs
-to agent-commons, and what a context pod knows belongs to context-pods (`docs/decisions/0001`). A
-change that teaches the moot about one backend or one model belongs in agent-commons.
+The moot schedules turns and writes the transcript: the turn orders and the stop rules, the
+president, the scribe and the judge, the shared folder and the draft, going on from a transcript,
+the `council` command, the bench and the trace. What an agent is and how it runs belongs to
+agent-commons, and what a context pod knows belongs to context-pods (`docs/decisions/0001`). A
+change that only one backend or one model needs usually belongs in agent-commons.
 
 For anything bigger than a fix, open a proposal issue before the code. A change that's out of scope
 is cheaper to turn down there than at review.
@@ -35,7 +37,7 @@ A first pull request's checks don't start by themselves. GitHub holds a first-ti
 run until the maintainer approves it, and the checks show as waiting until then.
 
 The maintainer keeps the records. A decision about the architecture, the tooling or the process
-becomes a short dated record in `docs/decisions/`, and what a change leaves open goes in
+becomes a short dated record in `docs/decisions/`, numbered after the last one, and what a change leaves open goes in
 `UNKNOWNS.md` under the date. Both are written from the pull request's description, which is why it
 should say what the change decided and what it left open. A contributor may propose a record in the
 pull request, and doesn't have to.

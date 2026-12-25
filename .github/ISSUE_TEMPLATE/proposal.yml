@@ -6,7 +6,8 @@ body:
     attributes:
       value: >-
         The moot schedules turns and writes the transcript. What an agent is belongs to
-        agent-commons; CONTRIBUTING.md has the scope.
+        agent-commons; [CONTRIBUTING](https://github.com/jrkosinski/council-of-the-wise/blob/main/CONTRIBUTING.md#whats-in-scope)
+        has the scope.
   - type: textarea
     id: problem
     attributes:
