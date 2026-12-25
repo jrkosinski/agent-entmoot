@@ -390,6 +390,8 @@ downloads for the purpose.
 CI runs the hooks, scans every commit in the history for secrets, builds the wheel and runs the
 tests on every pull request, across the supported Python versions. Dependabot proposes dependency
 updates weekly, and security fixes as soon as they're published.
+Main takes changes only through pull requests, and a pull request merges only once the checks
+pass; `docs/decisions/0017` says how.
 
 agent-commons isn't on PyPI yet; `pyproject.toml` pins it to a commit of its repo, and the pin
 becomes a version once it's published.
