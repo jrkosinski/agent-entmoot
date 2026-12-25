@@ -3,8 +3,8 @@
 ## Reporting a Vulnerability
 
 Report it privately: the repository's Security tab has a "Report a vulnerability" button, which
-opens an advisory only you and the maintainer can see. Don't open an issue or a pull request for it. Say
-what's affected, how to reproduce it and what it lets someone do.
+opens an advisory only you and the maintainer can see. Don't open an issue or a pull request for it.
+Say what's affected, how to reproduce it and what it lets someone do.
 
 ## What Counts
 

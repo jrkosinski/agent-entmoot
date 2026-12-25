@@ -37,10 +37,10 @@ A first pull request's checks don't start by themselves. GitHub holds a first-ti
 run until the maintainer approves it, and the checks show as waiting until then.
 
 The maintainer keeps the records. A decision about the architecture, the tooling or the process
-becomes a short dated record in `docs/decisions/`, numbered after the last one, and what a change leaves open goes in
-`UNKNOWNS.md` under the date. Both are written from the pull request's description, which is why it
-should say what the change decided and what it left open. A contributor may propose a record in the
-pull request, and doesn't have to.
+becomes a short dated record in `docs/decisions/`, numbered after the last one, and what a change
+leaves open goes in `UNKNOWNS.md` under the date. Both are written from the pull request's
+description, which is why it should say what the change decided and what it left open. A contributor
+may propose a record in the pull request, and doesn't have to.
 
 ## Prose
 
