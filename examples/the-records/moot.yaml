@@ -4,6 +4,8 @@
 # `args`. `check` refuses the moot when `pod-server` isn't a program here, but doesn't start the
 # pod, and a turn goes on without one that won't start, so run `pod-server <folder>` once first.
 # Spends a little of the Claude Code login's usage; Haiku keeps it small.
+# context-pods (github.com/jrkosinski/context-pods) isn't public yet: without a pod of your own,
+# start with examples/hello or examples/with-you.
 name: the-records
 opening: >-
   What did this project build last, and what should it build next? Settle it from the records.
