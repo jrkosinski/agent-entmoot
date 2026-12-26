@@ -424,7 +424,8 @@ class _Room:
             self._tell_unlocked(name, "writing")
             try:
                 draft.add(self._call(seat, seen), self.spec.cut_actions_at)
-            except StopRequested:
+            except StopRequested:  # the reply goes unwritten: the page stops waiting for it
+                self._tell_unlocked(name, "dropped")
                 raise
             except Exception as error:  # a participant's failure is a fact of the conversation
                 reason = f"{type(error).__name__}: {error}"
@@ -455,6 +456,7 @@ class _Room:
                     )
                     seen, turns = now_seen, now_turns  # what the reply was written on, now
                 except StopRequested:
+                    self._tell_unlocked(name, "dropped")
                     raise
                 except Exception as error:  # the reply it had stands
                     span.add_event(

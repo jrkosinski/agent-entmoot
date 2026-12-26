@@ -757,8 +757,8 @@ function handle(event) {
     case "turn":
       pulse(event.record.speaker, null);
       if (open) { delete writing[event.record.speaker]; showWriting(); }
+      else if (stopAsked !== null) showWaiting();  // round-robin: the turn Stop waited for is in
       else $("speaking").textContent = "";
-      if (stopAsked !== null) showWaiting();
       addTurn(event.record);
       break;
     case "doing": doing(event); break;
@@ -789,9 +789,13 @@ function handle(event) {
 function listen() {
   const stream = new EventSource(`/events?token=${encodeURIComponent(token)}`);
   stream.onmessage = (message) => handle(JSON.parse(message.data));
-  stream.onerror = () => status(stream.readyState === EventSource.CLOSED
-    ? "Lost the bench. If it was started again, open the address it printed."
-    : "Lost the bench; trying again…", true);
+  stream.onerror = () => {
+    // Nothing more is known about the wait; a stream that comes back replays it from Stop.
+    if (stopAsked !== null) { stopDone(); $("speaking").textContent = ""; }
+    status(stream.readyState === EventSource.CLOSED
+      ? "Lost the bench. If it was started again, open the address it printed."
+      : "Lost the bench; trying again…", true);
+  };
 }
 
 if (!token) status("Open the address the command printed: it has the token.", true);

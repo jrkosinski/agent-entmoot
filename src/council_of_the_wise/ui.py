@@ -794,6 +794,9 @@ class Bench:
         with self._changed:
             if not self._running:
                 return "no moot is running"
+            # Asked twice, the first Stop's clock stands. A switch stops too, and Stop takes it over
+            if self._stopping and self._switch_to is None:
+                return None
             self._switch_to = None  # a switch asked for and not yet made is a Stop now
             self._stopping = True
             if self._door is not None:
