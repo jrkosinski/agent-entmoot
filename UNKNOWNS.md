@@ -9,16 +9,32 @@ a change answers it.
   progress still run to the end; a pod's ask can take minutes. Ending them at Stop, by ending the
   pod's or Claude Code's process, wasn't chosen. Driven in headless Chrome on stand-in agents that
   take four seconds a turn, round-robin and open, light and dark; not yet on a real pod
+- **A judge helped, on a small sample.** `examples/judged`, three seats on Haiku (one told to
+  wander) and a Haiku judge every three turns, run three times with the judge and three without,
+  each unjudged run held to the seat turns of its judged pair, graded blind by Sonnet on how nearly
+  the last round answers the question: the judged runs averaged 8.0 of 10 and the unjudged 6.7, the
+  pairs 7 to 7, 8 to 7 and 9 to 6. The judge spoke once or twice a run, naming a side track (photo
+  attachments, storing lines verbatim, a scalable flag) and the open point to settle. Six runs on
+  one question and one cast is a sign, not a result; a longer moot, pods and a second grader haven't
+  been tried. The wanderer wandered with a judge and without, as in the first live run on 25
+  December; the others settled anyway
+- **A judge's line takes a seat's turn.** Its lines count toward `stop.turns`, as the README says:
+  with a 12-turn limit a judged run had 10 or 11 seat turns, and closed on another seat than an
+  unjudged one would. The first comparison didn't hold the arms to the same seat turns, and it was
+  the closing seat that differed most: every unjudged run ended on the wanderer's side thought, no
+  judged run did, and twice the judge's last line asked the planner for the list its closing turn
+  then gave. That gave 7.7 to 6.0. The comparison now holds each unjudged run to its judged pair's
+  seat turns, which closes both on the same seat; the judge's last line before the close is the
+  difference left, and it's the judge's to make
+- **A judge on course can still speak.** In the first comparison the Haiku judge once wrote that the
+  conversation was on course and what it was still settling, where it should have passed; the line
+  went in as a turn. Its brief asks for the single word on course, and nothing holds it to that
 
 ## 2026-12-25
 
 - **The judge in an open moot.** The open order's seats post on threads with no turn count to read
   after; a judge there would read on the clock or on a count of posts, and post on a thread of its
   own. Refused for now
-- **Whether the judge's lines help.** In the first live run, on Haiku, a seat told to wander did, and
-  the judge named the side tracks to drop and the question to take up twice in eight turns; the
-  wanderer said it would leave them, and wandered again. Whether a moot with a judge ends nearer
-  its question than one without hasn't been compared
 - **The judge doesn't read the draft.** It's told the draft's name, and a Claude Code judge can't
   open the shared folder. It judges the conversation, and the draft only as the seats quote it
 - **A pass costs a call and leaves no trace in the transcript,** unless it changed the shared folder.

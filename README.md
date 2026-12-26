@@ -41,6 +41,7 @@ The examples, by what they need:
 |---|---|---|
 | `examples/hello` | Nothing: it runs offline | Three scripted agents in turn, stopped by a phrase |
 | `examples/with-you` | Claude Code logged in, and a terminal | You at the terminal beside two agents on Claude Code |
+| `examples/judged` | Claude Code logged in | Three seats on Haiku, one told to wander, and a judge reading every three turns |
 | `examples/three-voices` | Claude Code logged in, and a context pod of your own | Two agents on Claude Code and a pod as the third seat, ten turns |
 | `examples/the-records` | Claude Code logged in, context-pods' `pod-server` on the PATH, and a pod of your own | An agent granted a pod as an MCP server by the moot, its calls recorded as the turn's actions |
 
@@ -306,6 +307,22 @@ A judge is for round-robin. An open moot has no turns to read after, and one wit
 refused, from the file and from the bench's order switch alike. `check` loads the judge's agent and
 runs its backend's check with the seats', and the bench lists it beside them and counts no round
 for it.
+
+`scripts/judge_compare.py` measures whether a judge helps. It runs a moot that names a judge a few
+times with it and a few times without, the arms taking turns. A judge's line takes a turn, so each
+unjudged run is held to the seat turns of the judged run before it: both end on the same seat. Each
+run starts from its own copy of the moot's shared folder. A grader of its own reads each run's
+question and the last thing each seat said, without the judge's lines and without being told which
+arm it's reading, and scores from 0 to 10 how nearly the end answers the question. A run that
+stopped short of its limit or had a turn fail is reported and left out of the means, and
+`report.md` gives each run and each arm's mean:
+
+```bash
+uv run python scripts/judge_compare.py examples/judged/moot.yaml --runs 3 --out ~/judged-runs
+```
+
+Every seat, the judge and the grader make real calls when their backends do. UNKNOWNS.md has what
+the runs found.
 
 ## The Bench
 

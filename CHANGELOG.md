@@ -9,6 +9,9 @@ its GitHub release notes.
 
 ### Added
 
+- The judge compared: `scripts/judge_compare.py` runs a moot with its judge and without, a few
+  times each, and a grader scores blind how nearly each run's end answers its question.
+  `examples/judged` is the moot it was first run on
 - The judge: `judge` in the moot file names an agent out of the order that reads the moot after
   every `every` turns of the seats, against its opening question. On course it keeps quiet;
   drifted, it writes one line steering the moot back, a turn marked `judge` in the record. For

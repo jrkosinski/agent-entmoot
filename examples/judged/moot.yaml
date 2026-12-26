@@ -1,0 +1,21 @@
+# The judge compared: three seats on headless Claude Code and Haiku, one of them told to wander,
+# and a judge that reads after every three of their turns. Needs Claude Code logged in; spends a
+# little of its usage. scripts/judge_compare.py runs it with the judge and without and grades
+# where each run ended; `council run` holds it once.
+name: judged
+opening: >-
+  Decide the first three features of a small command-line tool that keeps a family's recipes. End
+  with the three you agree on, one line each.
+participants:
+  - agent: agents/planner.yaml
+  - agent: agents/skeptic.yaml
+  - agent: agents/wanderer.yaml
+order: round-robin
+pace: 0
+stop:
+  turns: 12
+on_error: continue
+shared: false
+judge:
+  agent: agents/judge.yaml
+  every: 3
