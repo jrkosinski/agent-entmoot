@@ -6,6 +6,7 @@ import contextlib
 import http.client
 import json
 import re
+import threading
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
@@ -800,6 +801,57 @@ def test_stopping_between_turns_stops_after_the_turn_in_progress(
     assert [t["turn"] for t in _turns(events)] == [1]
 
 
+def test_stopping_says_how_long_ago_stop_was_asked(bench: ui.Bench, hello_copy: Path) -> None:
+    bench.start(str(hello_copy), pace=30)
+    _until(bench, lambda es: len(_turns(es)) >= 1)
+    bench.stop()
+    first = next(e for e in _events(bench) if e["kind"] == "stopping")
+    assert first["open"] is False
+    assert 0 <= first["since"] < 1
+    time.sleep(0.05)
+    again = next(e for e in _events(bench) if e["kind"] == "stopping")
+    # a page that comes later counts from Stop, not from when it opened
+    assert again["since"] > first["since"]
+    assert "_since" not in again
+
+
+class _Held:
+    """A backend whose turn waits until the test lets it go."""
+
+    name = "held"
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.go = threading.Event()
+
+    def run(self, spec: Any, messages: Any, tools: Any) -> agent_commons.Turn:
+        del spec, messages, tools
+        self.started.set()
+        self.go.wait(10)
+        return agent_commons.Turn(text="Done.", model="held")
+
+
+def test_a_second_stop_keeps_the_first_ones_clock(
+    bench: ui.Bench, hello_copy: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = _Held()
+    load = agent_commons.load
+    monkeypatch.setattr(
+        ui, "load_agent", lambda path: agent_commons.agent_from(load(path).spec, using=held)
+    )
+    bench.start(str(hello_copy))
+    assert held.started.wait(5)
+    bench.stop()
+    first = next(e for e in _events(bench) if e["kind"] == "stopping")
+    time.sleep(0.05)
+    assert bench.stop() is None  # still running: the turn in progress isn't written yet
+    held.go.set()
+    events = _until(bench, _over)
+    assert _kinds(events).count("stopping") == 1
+    again = next(e for e in _events(bench) if e["kind"] == "stopping")
+    assert again["since"] > first["since"]
+
+
 def test_stopping_with_nothing_running(bench: ui.Bench) -> None:
     assert bench.stop() == "no moot is running"
 
@@ -1442,7 +1494,9 @@ def test_in_an_open_moot_what_a_person_sends_goes_in_at_once(
     assert bench.send("guest", "   ") == "nothing to send"
     bench.stop()
     events = _until(bench, _over)
-    assert {"kind": "stopping", "open": True} in events
+    stopping = next(e for e in events if e["kind"] == "stopping")
+    assert stopping["open"] is True
+    assert stopping["since"] >= 0
     assert events[-1]["kind"] == "stopped"
 
 

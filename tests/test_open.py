@@ -515,6 +515,18 @@ def test_a_backend_asking_to_stop_stops_an_open_moot(tmp_path: Path) -> None:
     assert outcome.stopped_by == "request"
 
 
+def test_a_seat_asked_to_stop_mid_reply_says_its_reply_is_dropped(tmp_path: Path) -> None:
+    def reply(spec: AgentSpec, messages: Sequence[Message]) -> str:
+        del spec, messages
+        raise StopRequested  # as a usage limit's wait does at Stop
+
+    doing: list[tuple[str, str]] = []
+    _run(_open(), Brains(reply), tmp_path, doing=lambda n, w: doing.append((n, w)))
+    writing = {name for name, what in doing if what == "writing"}
+    assert writing
+    assert writing == {name for name, what in doing if what == "dropped"}
+
+
 def test_an_open_moot_stops_at_its_minutes(tmp_path: Path) -> None:
     start = datetime(2026, 12, 23, 10, 0, tzinfo=UTC)
     clock = iter([start, *[start + timedelta(minutes=2)] * 1000])
