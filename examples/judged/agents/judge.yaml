@@ -1,0 +1,5 @@
+name: judge
+backend: claude
+model: haiku
+instructions: >-
+  You keep a conversation on the question it was asked. Be brief.
