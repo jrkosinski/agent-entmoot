@@ -3,6 +3,13 @@
 What building this uncovered and didn't settle, by date. An entry leaves once a decision record or
 a change answers it.
 
+## 2026-12-26
+
+- **Stop still waits.** The bench now shows who Stop waits for and for how long, and the calls in
+  progress still run to the end; a pod's ask can take minutes. Ending them at Stop, by ending the
+  pod's or Claude Code's process, wasn't chosen. Driven in headless Chrome on stand-in agents that
+  take four seconds a turn, round-robin and open, light and dark; not yet on a real pod
+
 ## 2026-12-25
 
 - **The judge in an open moot.** The open order's seats post on threads with no turn count to read

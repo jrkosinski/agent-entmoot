@@ -369,12 +369,18 @@ class Bench:
     # The events
 
     def _public(self, event: Event) -> Event:
-        """An event as the page gets it: a person's deadline as the seconds left now."""
-        if "_deadline" not in event:
-            return dict(event)
-        shown = {k: v for k, v in event.items() if k != "_deadline"}
-        deadline = event["_deadline"]
-        shown["left"] = None if deadline is None else max(0.0, deadline - time.monotonic())
+        """An event as the page gets it, with its clocks read now.
+
+        A person's deadline is the seconds left, and Stop the seconds since it was asked, which a
+        page opened during the wait counts on from.
+        """
+        shown = {k: v for k, v in event.items() if k not in ("_deadline", "_since")}
+        now = time.monotonic()
+        if "_deadline" in event:
+            deadline = event["_deadline"]
+            shown["left"] = None if deadline is None else max(0.0, deadline - now)
+        if "_since" in event:
+            shown["since"] = max(0.0, now - event["_since"])
         return shown
 
     def _emit(self, event: Event) -> None:
@@ -792,7 +798,9 @@ class Bench:
             self._stopping = True
             if self._door is not None:
                 self._door.stop()
-            self._events.append({"kind": "stopping", "open": self._door is not None})
+            self._events.append(
+                {"kind": "stopping", "open": self._door is not None, "_since": time.monotonic()}
+            )
             self._changed.notify_all()
         return None
 

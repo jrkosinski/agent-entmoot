@@ -318,6 +318,11 @@ moot is: the turns taken of the most it takes, earlier turns included, and in ro
 round of the turn being taken. A seat that speaks again starts the next round, unless it's taking
 back the turn it failed when the moot stopped.
 
+Stop waits for the turn in progress, or in an open moot for the replies being written, which are
+dropped. A pod's can take minutes. Until the moot stops, the button reads Stopping… and the line
+under the turns names the seats it's waiting for, with the time since Stop; a page opened during
+the wait counts from Stop too.
+
 ```sh
 council ui examples/with-you/moot.yaml    # opens the page; --no-browser prints its address
 ```

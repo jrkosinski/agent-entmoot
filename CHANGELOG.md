@@ -23,6 +23,9 @@ its GitHub release notes.
 
 ### Changed
 
+- The bench shows what Stop waits for: the button reads Stopping… and the line under the turns
+  names the seats still writing, with the time since Stop. The `stopping` event says how long ago
+  Stop was asked, as `since`
 - The README lists the examples by what they need, those that run without a context pod first,
   and the two that need one say so
 - Renamed from agent-entmoot: the package is `council-of-the-wise`, the module `council_of_the_wise`,
