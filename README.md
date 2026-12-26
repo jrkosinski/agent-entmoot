@@ -309,10 +309,13 @@ runs its backend's check with the seats', and the bench lists it beside them and
 for it.
 
 `scripts/judge_compare.py` measures whether a judge helps. It runs a moot that names a judge a few
-times with it and a few times without, the arms taking turns, and a grader of its own
-reads each run's question and the last thing each seat said. The judge's lines are left out and the
-grader isn't told which arm it's reading; it scores from 0 to 10 how nearly the end answers the
-question, and `report.md` gives each run and each arm's mean:
+times with it and a few times without, the arms taking turns. A judge's line takes a turn, so each
+unjudged run is held to the seat turns of the judged run before it: both end on the same seat. Each
+run starts from its own copy of the moot's shared folder. A grader of its own reads each run's
+question and the last thing each seat said, without the judge's lines and without being told which
+arm it's reading, and scores from 0 to 10 how nearly the end answers the question. A run that
+stopped short of its limit or had a turn fail is reported and left out of the means, and
+`report.md` gives each run and each arm's mean:
 
 ```bash
 uv run python scripts/judge_compare.py examples/judged/moot.yaml --runs 3 --out ~/judged-runs

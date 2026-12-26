@@ -11,19 +11,24 @@ a change answers it.
   take four seconds a turn, round-robin and open, light and dark; not yet on a real pod
 - **A judge helped, on a small sample.** `examples/judged`, three seats on Haiku (one told to
   wander) and a Haiku judge every three turns, run three times with the judge and three without,
-  graded blind by Sonnet on how nearly the last round answers the question: the judged runs averaged
-  7.7 of 10 and the unjudged 6.0, and the judged run beat its unjudged pair each time (7 to 5, 8 to
-  7, 8 to 6). The judge spoke once or twice a run: four of its five lines named a side track (locks
-  and sync, revision history, a Markdown export) and asked for the three features. Six runs on one
-  question and one cast is a sign, not a result; a longer moot, pods and a second grader haven't
-  been tried. In the first live run, on 25 December, the wanderer said it would leave the side
-  tracks the judge named and wandered again; here it wandered too, and the others settled anyway
-- **A judge's line takes a seat's turn.** Its lines count toward `stop.turns`, as the README
-  says, and the judged runs had 10 or 11 seat turns to the unjudged runs' 12. The comparison
-  doesn't even them out; it measures a moot as its file runs it
-- **A judge on course can still speak.** Once the Haiku judge wrote that the conversation was on
-  course and what it was still settling, where it should have passed; the line went in as a turn.
-  Its brief asks for the single word on course, and nothing holds it to that
+  each unjudged run held to the seat turns of its judged pair, graded blind by Sonnet on how nearly
+  the last round answers the question: the judged runs averaged 8.0 of 10 and the unjudged 6.7, the
+  pairs 7 to 7, 8 to 7 and 9 to 6. The judge spoke once or twice a run, naming a side track (photo
+  attachments, storing lines verbatim, a scalable flag) and the open point to settle. Six runs on
+  one question and one cast is a sign, not a result; a longer moot, pods and a second grader haven't
+  been tried. The wanderer wandered with a judge and without, as in the first live run on 25
+  December; the others settled anyway
+- **A judge's line takes a seat's turn.** Its lines count toward `stop.turns`, as the README says:
+  with a 12-turn limit a judged run had 10 or 11 seat turns, and closed on another seat than an
+  unjudged one would. The first comparison didn't hold the arms to the same seat turns, and it was
+  the closing seat that differed most: every unjudged run ended on the wanderer's side thought, no
+  judged run did, and twice the judge's last line asked the planner for the list its closing turn
+  then gave. That gave 7.7 to 6.0. The comparison now holds each unjudged run to its judged pair's
+  seat turns, which closes both on the same seat; the judge's last line before the close is the
+  difference left, and it's the judge's to make
+- **A judge on course can still speak.** In the first comparison the Haiku judge once wrote that the
+  conversation was on course and what it was still settling, where it should have passed; the line
+  went in as a turn. Its brief asks for the single word on course, and nothing holds it to that
 
 ## 2026-12-25
 
