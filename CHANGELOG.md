@@ -118,7 +118,7 @@ The first release on PyPI.
   that reused a transcript for a new conversation now goes on from the old one
 - A Claude Code participant joins its turn's trace, and a stdio server whose command isn't a program
   is refused at `check`. The pydantic-ai backend starts MCP servers over stdio, and a server's `env`
-  can name this process's variables
+  can name this process's variables. The pod backend's needs come with the package
 - A granted stdio server's `command` and `args` take `${VAR}` and `${VAR:-default}`
   as its `env` does, and one naming a variable that's unset with no default is refused; a server's
   `env` that sets `TRACEPARENT`, `TRACESTATE`, `POD_TRACE_ID` or `POD_PARENT_SPAN` is refused; and
@@ -128,9 +128,9 @@ The first release on PyPI.
   sample a new trace, every one by default, so a participant on Claude Code with its tracing on
   records its spans under them. They weren't sampled before
 - `check`, and `run` before its first turn, ask each participant's backend whether it can run with
-  the tools the moot grants it, and name every participant that can't. The checks are
-  stricter: a pydantic-ai participant whose provider has no key set, a Claude
-  Code that can't be confined and a scripted agent with no lines are refused there, before a turn
+  the tools the moot grants it, and name every participant that can't. A pydantic-ai
+  participant whose provider has no key set, a Claude Code that can't be confined and a scripted
+  agent with no lines are refused there, before a turn
 - The render quotes each turn's text
 
 ### Fixed
@@ -155,7 +155,7 @@ The first version, as the repo started.
   turns, a failed turn recorded and the moot stopped or continued
 - The transcript: one JSON line a turn with the text, actions, model, tokens and OpenTelemetry
   trace fields, and a Markdown render
-- The `council-of-the-wise` command: `check`, `run` and `render`
+- The command, `council` since 0.1.0: `check`, `run` and `render`
 - An example moot of three scripted agents that runs offline
 - The tooling: uv, ruff, mypy strict, pytest with the network blocked, pre-commit with gitleaks,
   CI on every pull request, Dependabot, and a tag-driven release through trusted publishing
