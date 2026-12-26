@@ -15,12 +15,16 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/33/75/36ee89db39bb3620d1e46fe1f6ec77d6000d30ff45345699e51b4c850e83/actionlint_py-1.7.12.25.tar.gz", hash = "sha256:83f83be4cd317c79b15cbb7022787513a6994f00bfb2dd8da02fa4e62b4f640d", size = 12438, upload-time = "2026-09-22T16:24:42.477Z" }
 
 [[package]]
-name = "agentcommons"
-version = "0.0.1"
-source = { git = "https://github.com/jrkosinski/agent-commons?rev=ab6f77eb7bf23266f134f031ed7c4dd49617695f#ab6f77eb7bf23266f134f031ed7c4dd49617695f" }
+name = "agents-commons"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "opentelemetry-api" },
     { name = "pyyaml" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f1/d1/124487f80b5663548aceecd1fa62d88404c8a78991413a03f37e74b555d3/agents_commons-0.1.0.tar.gz", hash = "sha256:f00d77ae7ae185e1838effcdee840cc8b2750feca39ea781cda62805908e8c0c", size = 41097, upload-time = "2026-12-26T11:38:30.33Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a3/c4/7dee096d914fd8cd83348a2a682ad997c67010e735855e80453ae4131a0b/agents_commons-0.1.0-py3-none-any.whl", hash = "sha256:24e33d8ca9f01696912758ede503d1069f33c089c5423caebad7a841344e356c", size = 42368, upload-time = "2026-12-26T11:38:28.906Z" },
 ]
 
 [package.optional-dependencies]
@@ -502,7 +506,7 @@ name = "council-of-the-wise"
 version = "0.0.1"
 source = { editable = "." }
 dependencies = [
-    { name = "agentcommons", extra = ["pod"] },
+    { name = "agents-commons", extra = ["pod"] },
     { name = "opentelemetry-api" },
     { name = "pyyaml" },
 ]
@@ -513,7 +517,7 @@ otel = [
     { name = "opentelemetry-sdk" },
 ]
 pydantic-ai = [
-    { name = "agentcommons", extra = ["pydantic-ai"] },
+    { name = "agents-commons", extra = ["pydantic-ai"] },
 ]
 
 [package.dev-dependencies]
@@ -538,8 +542,8 @@ workflows = [
 
 [package.metadata]
 requires-dist = [
-    { name = "agentcommons", extras = ["pod"], git = "https://github.com/jrkosinski/agent-commons?rev=ab6f77eb7bf23266f134f031ed7c4dd49617695f" },
-    { name = "agentcommons", extras = ["pydantic-ai"], marker = "extra == 'pydantic-ai'", git = "https://github.com/jrkosinski/agent-commons?rev=ab6f77eb7bf23266f134f031ed7c4dd49617695f" },
+    { name = "agents-commons", extras = ["pod"], specifier = ">=0.1,<0.2" },
+    { name = "agents-commons", extras = ["pydantic-ai"], marker = "extra == 'pydantic-ai'", specifier = ">=0.1,<0.2" },
     { name = "opentelemetry-api", specifier = ">=1.46,<2" },
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'otel'", specifier = ">=1.46,<2" },
     { name = "opentelemetry-sdk", marker = "extra == 'otel'", specifier = ">=1.46,<2" },

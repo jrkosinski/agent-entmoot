@@ -172,8 +172,8 @@ a change answers it.
 
 ## 2026-12-12
 
-- **PyPI's trusted publisher isn't set up**, and agent-commons isn't on PyPI, so this package can't
-  be published until it is: a PyPI package can't depend on a git commit
+- **PyPI's trusted publisher isn't set up** for this package. agent-commons is on PyPI, as
+  `agents-commons`, since 26 December, and the dependency is a version, which PyPI accepts
 - **Turn orders.** Round-robin only. A moderator agent that picks the next speaker, and a free order
   on a cadence, are the two asked for
 - **A pod's footer in the conversation.** A pod's answer ends with its sources and a line of turns,
