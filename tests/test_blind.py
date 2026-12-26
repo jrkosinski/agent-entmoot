@@ -214,3 +214,72 @@ def test_in_the_open_order_a_blind_pass_answers_the_opening(tmp_path: Path) -> N
     _run(_moot(tmp_path, ("ann", "bob"), order="open", turns=3), brains, tmp_path)
     blind_calls = [c for c in brains.of("ann") if c.messages == (OPENING,)]
     assert len(blind_calls) == 1  # asked the opening once, then it sees bob's
+
+
+# After the review
+
+
+def test_a_persons_turn_alone_doesnt_end_a_blind_round_gone_on(tmp_path: Path) -> None:
+    brains = Brains(_named, people=("ann",))
+    transcript = Transcript(tmp_path / "t.jsonl")
+    transcript.append(Record(moot="m", turn=1, at="", speaker="ann", text="ann here"))
+    run(_moot(tmp_path, turns=3), transcript, load=brains.load)
+    assert brains.of("bob")[0].messages == (OPENING,)
+    assert [r.blind for r in transcript] == [False, True, True]
+
+
+def test_a_seat_that_says_nothing_has_still_answered(tmp_path: Path) -> None:
+    def bob_only_acts(spec: AgentSpec, messages: Sequence[Message]) -> str:
+        return "" if spec.name == "bob" else _named(spec, messages)
+
+    brains = Brains(bob_only_acts)
+    records = _run(_moot(tmp_path, turns=6), brains, tmp_path)
+    assert len(brains.of("bob")[1].messages) > 1
+    assert [r.blind for r in records] == [True, True, True, False, False, False]
+
+
+def test_an_open_moot_gone_on_after_its_blind_round_shows_each_seat_the_others(
+    tmp_path: Path,
+) -> None:
+    transcript = Transcript(tmp_path / "t.jsonl")
+    for turn, name in ((1, "ann"), (2, "bob")):
+        transcript.append(
+            Record(
+                moot="m", turn=turn, at="", speaker=name, text=f"{name} here", read=0, blind=True
+            )
+        )
+
+    def passes_after_the_opening(spec: AgentSpec, messages: Sequence[Message]) -> str:
+        del spec, messages
+        return "PASS"
+
+    brains = Brains(passes_after_the_opening)
+    run(_moot(tmp_path, ("ann", "bob"), order="open", turns=4), transcript, load=brains.load)
+    # bob wrote on the opening alone: it hasn't read ann's answer, and is asked to
+    assert any(Message("ann", "ann here") in c.messages for c in brains.of("bob"))
+
+
+def test_an_open_blind_turn_is_marked_on_its_span(tmp_path: Path) -> None:
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    spec = _moot(tmp_path, ("ann",), order="open", turns=1)
+    _run(spec, Brains(_named), tmp_path, tracer=provider.get_tracer("t"))
+    (turn,) = [s for s in exporter.get_finished_spans() if s.name == "turn 1"]
+    assert turn.attributes is not None
+    assert turn.attributes["council_of_the_wise.blind"] is True
+
+
+def test_a_blind_turn_is_told_to_leave_the_draft(tmp_path: Path) -> None:
+    (tmp_path / "shared").mkdir()
+    (tmp_path / "shared" / "plan.md").write_text("THE PLAN SO FAR")
+    brains = Brains(_named)
+    _run(_moot(tmp_path, shared="shared", draft="plan.md"), brains, tmp_path)
+    first, second = brains.of("ann")
+    assert "Change it when" not in first.instructions
+    assert "Leave it" in first.instructions
+    assert "Change it when" in second.instructions

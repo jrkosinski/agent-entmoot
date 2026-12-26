@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -198,18 +198,23 @@ def briefed_on_draft(spec: MootSpec, agent: Agent, *, blind: bool = False) -> Ag
     return sharing.briefed(agent, drafting.briefing(spec.draft, spec.shared, blind=blind))
 
 
-def blinding(spec: MootSpec, earlier: Sequence[Record]) -> bool:
+def blinding(spec: MootSpec, earlier: Sequence[Record], people: Collection[str]) -> bool:
     """Whether the moot's first round is blind: its file says so, and the moot began blind.
 
     A moot gone on from its transcript keeps a blind round blind, and doesn't blind a first round
-    that was taken in sight of the others: the records say which it was.
+    that was taken in sight of the others: the agents' records say which it was. A person's turn
+    is never blind, and one alone says nothing of the round.
     """
-    return spec.blind_first_round and (not earlier or any(r.blind for r in earlier))
+    agents = [r for r in earlier if not r.judge and r.speaker not in people]
+    return spec.blind_first_round and (not agents or any(r.blind for r in agents))
 
 
 def spoken(earlier: Sequence[Record]) -> set[str]:
-    """The seats that have said something: in a blind round, the ones no longer blind."""
-    return {r.speaker for r in earlier if r.ok and r.text and not r.judge}
+    """The seats that have answered: in a blind round, the ones no longer blind.
+
+    Any turn that didn't fail is an answer, one with no text included: a seat that only acts.
+    """
+    return {r.speaker for r in earlier if r.ok and not r.judge}
 
 
 def blind_for(blind_round: bool, seat: Seat, said: set[str]) -> bool:
@@ -482,7 +487,8 @@ def run(
                 held.unseated,
             )
         so_far = list(earlier)  # the turns so far, for when the judge reads
-        blind_round, said_so_far = blinding(spec, earlier), spoken(earlier)
+        persons = {s.name for s in seats if s.agent.spec.backend == sharing.PERSON}
+        blind_round, said_so_far = blinding(spec, earlier, persons), spoken(earlier)
         turn = before + 1 if spec.order == "round-robin" else most + 1
         while turn <= most:
             if out_of_time(spec, began, now()):
@@ -562,8 +568,7 @@ def run(
                     span.set_attribute("council_of_the_wise.unseated", True)
             if record.ok:
                 messages.append(Message(seat.name, record.text))
-                if record.text:
-                    said_so_far.add(seat.name)
+                said_so_far.add(seat.name)
             else:
                 failed += 1
             transcript.append(record)

@@ -27,7 +27,10 @@ _ANSWER = re.compile(rf"^{_MARK}answer[\s*_]*:[\s*_]*(.*?)[\s*_]*$", re.IGNORECA
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")  # all but tab and newline
 _BLOCK = re.compile(r"<(/?draft)", re.IGNORECASE)  # the draft's own tags, inside its text
 
-BLIND = "It isn't shown in the first round, which is blind: answer the opening on your own."
+BLIND = (
+    "It isn't shown to you until you've answered the opening on your own. Leave it as it is this"
+    " turn."
+)
 ASKED = (
     'End your message with two lines: "Draft: agree" or "Draft: disagree", for where you stand on'
     ' the draft as it is now, and "Answer: " with your own answer to the question in one line.'
@@ -74,27 +77,28 @@ def _written(draft: Path) -> bool | None:
 
 def briefing(draft: Path, folder: Path, *, blind: bool = False) -> str:
     """What an agent is told of the draft at the start of its turn; a blind turn isn't shown it."""
+    moves = BLIND if blind else "Change it when the conversation moves it on."
     lines = [
         f"The draft: {draft}",
         f"It's {name_of(draft, folder)} in the shared folder, and holds this conversation's"
-        " current answer. Change it when the conversation moves it on.",
+        f" current answer. {moves}",
     ]
-    written = _written(draft)
-    text = _text(draft, folder) if written and not blind else None
-    if blind:
-        lines.append(BLIND)
-    elif written is False:
-        lines.append("It hasn't been written yet.")
-    elif text is None:
-        lines.append("It can't be read from here.")
-    else:
-        if len(text) > SHOWN:
-            lines.append(f"Here are its first {SHOWN} characters of {len(text)}:")
-            text = text[:SHOWN]
+    text = None
+    if not blind:  # a blind turn isn't told even whether it's written: that says someone answered
+        written = _written(draft)
+        text = _text(draft, folder) if written else None
+        if written is False:
+            lines.append("It hasn't been written yet.")
+        elif text is None:
+            lines.append("It can't be read from here.")
         else:
-            lines.append("Here it is:")
-        shown = _BLOCK.sub(r"&lt;\1", text.rstrip("\n"))
-        lines.append(f"<draft>\n{shown}\n</draft>")
+            if len(text) > SHOWN:
+                lines.append(f"Here are its first {SHOWN} characters of {len(text)}:")
+                text = text[:SHOWN]
+            else:
+                lines.append("Here it is:")
+            shown = _BLOCK.sub(r"&lt;\1", text.rstrip("\n"))
+            lines.append(f"<draft>\n{shown}\n</draft>")
     lines.append(ASKED if text is not None else ASKED_ANSWER)  # no position on what wasn't shown
     return "\n".join(lines)
 

@@ -256,12 +256,19 @@ class _Room:
         self.claimed = sharing.files_in(self.folder) if self.folder is not None else {}
         self.people = {s.name for s in seats if s.agent.spec.backend == sharing.PERSON}
         self.seats = {s.name: s for s in seats}
+        last: dict[str, Record] = {r.speaker: r for r in earlier if not r.judge}
+        self.wrote_blind = {name for name, record in last.items() if record.blind}
         self.chairs = [_Chair(s, self._read_by(s.name)) for s in seats if s.name not in self.people]
-        self.blind_round = blinding(spec, earlier)
+        self.blind_round = blinding(spec, earlier, self.people)
         self.said = spoken(earlier)  # in a blind round, the seats no longer blind
 
     def _read_by(self, name: str) -> int:
-        """How much a seat going on from the transcript has read: up to its own last message."""
+        """How much a seat going on from the transcript has read: up to its own last message.
+
+        One whose last message was blind read the opening alone.
+        """
+        if name in self.wrote_blind:
+            return 1
         for index in range(len(self.messages) - 1, -1, -1):
             if self.messages[index].speaker == name:
                 return index + 1
@@ -318,6 +325,8 @@ class _Room:
         record = stands(self.spec, record, span)
         span.update_name(f"turn {turn}")
         span.set_attribute("council_of_the_wise.turn", turn)
+        if record.blind:
+            span.set_attribute("council_of_the_wise.blind", True)
         if chair is not None:
             chair.in_a_row = 0 if record.ok else chair.in_a_row + 1
             cap = self.spec.failures_in_a_row
@@ -333,10 +342,11 @@ class _Room:
             self.last = sharing.last_changed([(seat.name, turn, record.shared)], self.last)
         self.transcript.append(record)
         self.turn = turn
+        if record.ok:
+            self.said.add(seat.name)
         if record.ok and record.text:
             self.messages.append(Message(seat.name, record.text))
             self.turn_of.append(turn)
-            self.said.add(seat.name)
         if not record.ok:
             self.failed += 1
         self.lock.notify_all()
