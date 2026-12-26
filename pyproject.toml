@@ -8,7 +8,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "John R. Kosinski" }]
 requires-python = ">=3.12"
 dependencies = [
-    "agentcommons[pod]",
+    "agents-commons[pod]",
     "opentelemetry-api>=1.46,<2",
     "pyyaml>=6.0.3,<7",
 ]
@@ -22,7 +22,7 @@ classifiers = [
 
 [project.optional-dependencies]
 # Participants on the pydantic-ai backend; claude, pod and scripted need nothing more.
-pydantic-ai = ["agentcommons[pydantic-ai]"]
+pydantic-ai = ["agents-commons[pydantic-ai]"]
 # Sending the moot's spans to an OpenTelemetry collector, when OTEL_EXPORTER_OTLP_ENDPOINT says where.
 otel = [
     "opentelemetry-exporter-otlp-proto-http>=1.46,<2",
@@ -35,9 +35,9 @@ Repository = "https://github.com/jrkosinski/council-of-the-wise"
 [project.scripts]
 council = "council_of_the_wise.cli:main"
 
-# agentcommons isn't on PyPI yet: pinned to a commit of its repo until it is, then a version.
+# agents-commons isn't on PyPI yet: pinned to a commit of its repo until it is, then a version.
 [tool.uv.sources]
-agentcommons = { git = "https://github.com/jrkosinski/agent-commons", rev = "ab6f77eb7bf23266f134f031ed7c4dd49617695f" }
+agents-commons = { git = "https://github.com/jrkosinski/agent-commons", rev = "cb56544ba86ca2485bcc3f762a3ff80285f2cbc3" }
 
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]

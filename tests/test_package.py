@@ -30,8 +30,8 @@ def test_each_model_backend_has_its_extra() -> None:
     import tomllib
 
     project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert "agentcommons[pod]" in project["dependencies"]
-    assert project["optional-dependencies"]["pydantic-ai"] == ["agentcommons[pydantic-ai]"]
+    assert "agents-commons[pod]" in project["dependencies"]
+    assert project["optional-dependencies"]["pydantic-ai"] == ["agents-commons[pydantic-ai]"]
 
 
 def test_the_examples_placeholder_pod_is_outside_the_repo() -> None:

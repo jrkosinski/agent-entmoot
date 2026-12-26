@@ -15,9 +15,9 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/33/75/36ee89db39bb3620d1e46fe1f6ec77d6000d30ff45345699e51b4c850e83/actionlint_py-1.7.12.25.tar.gz", hash = "sha256:83f83be4cd317c79b15cbb7022787513a6994f00bfb2dd8da02fa4e62b4f640d", size = 12438, upload-time = "2026-09-22T16:24:42.477Z" }
 
 [[package]]
-name = "agentcommons"
-version = "0.0.1"
-source = { git = "https://github.com/jrkosinski/agent-commons?rev=ab6f77eb7bf23266f134f031ed7c4dd49617695f#ab6f77eb7bf23266f134f031ed7c4dd49617695f" }
+name = "agents-commons"
+version = "0.1.0"
+source = { git = "https://github.com/jrkosinski/agent-commons?rev=cb56544ba86ca2485bcc3f762a3ff80285f2cbc3#cb56544ba86ca2485bcc3f762a3ff80285f2cbc3" }
 dependencies = [
     { name = "opentelemetry-api" },
     { name = "pyyaml" },
@@ -502,7 +502,7 @@ name = "council-of-the-wise"
 version = "0.0.1"
 source = { editable = "." }
 dependencies = [
-    { name = "agentcommons", extra = ["pod"] },
+    { name = "agents-commons", extra = ["pod"] },
     { name = "opentelemetry-api" },
     { name = "pyyaml" },
 ]
@@ -513,7 +513,7 @@ otel = [
     { name = "opentelemetry-sdk" },
 ]
 pydantic-ai = [
-    { name = "agentcommons", extra = ["pydantic-ai"] },
+    { name = "agents-commons", extra = ["pydantic-ai"] },
 ]
 
 [package.dev-dependencies]
@@ -538,8 +538,8 @@ workflows = [
 
 [package.metadata]
 requires-dist = [
-    { name = "agentcommons", extras = ["pod"], git = "https://github.com/jrkosinski/agent-commons?rev=ab6f77eb7bf23266f134f031ed7c4dd49617695f" },
-    { name = "agentcommons", extras = ["pydantic-ai"], marker = "extra == 'pydantic-ai'", git = "https://github.com/jrkosinski/agent-commons?rev=ab6f77eb7bf23266f134f031ed7c4dd49617695f" },
+    { name = "agents-commons", extras = ["pod"], git = "https://github.com/jrkosinski/agent-commons?rev=cb56544ba86ca2485bcc3f762a3ff80285f2cbc3" },
+    { name = "agents-commons", extras = ["pydantic-ai"], marker = "extra == 'pydantic-ai'", git = "https://github.com/jrkosinski/agent-commons?rev=cb56544ba86ca2485bcc3f762a3ff80285f2cbc3" },
     { name = "opentelemetry-api", specifier = ">=1.46,<2" },
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'otel'", specifier = ">=1.46,<2" },
     { name = "opentelemetry-sdk", marker = "extra == 'otel'", specifier = ">=1.46,<2" },
