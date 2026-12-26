@@ -96,6 +96,7 @@ failures_in_a_row: 3              # under continue, a participant failing this m
 cut_actions_at: 4000              # characters kept of each text in an action's input and result
 shared: shared                    # the seats' shared folder; ./shared when left out, false for none
 draft: plan.md                    # a file in the shared folder holding the current answer
+blind_first_round: true           # each agent answers the opening before it sees another's turn
 ```
 
 An unknown key is refused. `council check moot.yaml` loads every participant and says whether
@@ -323,6 +324,23 @@ uv run python scripts/judge_compare.py examples/judged/moot.yaml --runs 3 --out 
 
 Every seat, the judge and the grader make real calls when their backends do. UNKNOWNS.md has what
 the runs found.
+
+## The Blind First Round
+
+In round-robin the first seat sets the frame, and the rest anchor on it. With
+`blind_first_round: true`, each agent answers the opening before it sees anyone else's turn: its turns are taken on the
+opening alone until it has answered, by any turn that didn't fail, and from then on it sees the
+whole transcript. In the open order that's each seat's first reply, posted as it stands, with no
+second look at what came in meanwhile; a seat that keeps quiet on the opening has answered it too.
+
+The turns are written as they're taken, each record marked `blind`, and the render marks them too. A
+moot gone on from mid-round keeps the rest of it blind; one whose first round was taken in sight
+isn't blinded after. A person's seat isn't blind, since they see what the bench or terminal has
+shown them, and their turn neither starts nor ends the blind round. A blind turn is told there's a
+draft, asked for its answer and told to leave the draft as it is, without its text. The shared
+folder isn't blinded: a seat is told what's in it, and a pod can read what an earlier seat wrote
+there. The judge reads everything, and a blind seat doesn't see its line. Decision 0020 has the
+reasons.
 
 ## The Bench
 

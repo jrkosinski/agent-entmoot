@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -188,11 +188,38 @@ def stands(spec: MootSpec, record: Record, span: trace.Span) -> Record:
     return replace(record, agreement=agreement, answer=answer)
 
 
-def briefed_on_draft(spec: MootSpec, agent: Agent) -> Agent:
-    """The agent told the draft and asked where it stands, in a moot with one; a person isn't."""
+def briefed_on_draft(spec: MootSpec, agent: Agent, *, blind: bool = False) -> Agent:
+    """The agent told the draft and asked where it stands, in a moot with one; a person isn't.
+
+    A blind turn is told there's a draft and asked for its answer, and isn't shown the text.
+    """
     if spec.draft is None or spec.shared is None:
         return agent
-    return sharing.briefed(agent, drafting.briefing(spec.draft, spec.shared))
+    return sharing.briefed(agent, drafting.briefing(spec.draft, spec.shared, blind=blind))
+
+
+def blinding(spec: MootSpec, earlier: Sequence[Record], people: Collection[str]) -> bool:
+    """Whether the moot's first round is blind: its file says so, and the moot began blind.
+
+    A moot gone on from its transcript keeps a blind round blind, and doesn't blind a first round
+    that was taken in sight of the others: the agents' records say which it was. A person's turn
+    is never blind, and one alone says nothing of the round.
+    """
+    agents = [r for r in earlier if not r.judge and r.speaker not in people]
+    return spec.blind_first_round and (not agents or any(r.blind for r in agents))
+
+
+def spoken(earlier: Sequence[Record]) -> set[str]:
+    """The seats that have answered: in a blind round, the ones no longer blind.
+
+    Any turn that didn't fail is an answer, one with no text included: a seat that only acts.
+    """
+    return {r.speaker for r in earlier if r.ok and not r.judge}
+
+
+def blind_for(blind_round: bool, seat: Seat, said: set[str]) -> bool:
+    """Whether the seat's turn is blind: it's an agent's, and it hasn't said anything yet."""
+    return blind_round and seat.name not in said and seat.agent.spec.backend != sharing.PERSON
 
 
 def _read(
@@ -460,6 +487,8 @@ def run(
                 held.unseated,
             )
         so_far = list(earlier)  # the turns so far, for when the judge reads
+        persons = {s.name for s in seats if s.agent.spec.backend == sharing.PERSON}
+        blind_round, said_so_far = blinding(spec, earlier, persons), spoken(earlier)
         turn = before + 1 if spec.order == "round-robin" else most + 1
         while turn <= most:
             if out_of_time(spec, began, now()):
@@ -511,14 +540,19 @@ def run(
                     before_turn = sharing.files_in(folder)
                     if folder.is_dir():  # one that isn't there yet is nothing to tell of
                         agent = sharing.briefed(agent, sharing.briefing(folder, last))
-                agent = briefed_on_draft(spec, agent)
-                try:
-                    record = _take(spec, turn, at, seat, agent, messages, span)
+                blind = blind_for(blind_round, seat, said_so_far)
+                agent = briefed_on_draft(spec, agent, blind=blind)
+                try:  # a blind turn is on the opening alone
+                    seen = messages[:1] if blind else messages
+                    record = _take(spec, turn, at, seat, agent, seen, span)
                 except StopRequested:
                     span.set_attribute("council_of_the_wise.not_taken", True)
                     stopped_by = "request"
                     break
                 record = stands(spec, record, span)
+                if blind:
+                    record = replace(record, blind=True)
+                    span.set_attribute("council_of_the_wise.blind", True)
                 if folder is not None:
                     changed = sharing.changes(before_turn, sharing.files_in(folder))
                     if changed:
@@ -534,6 +568,7 @@ def run(
                     span.set_attribute("council_of_the_wise.unseated", True)
             if record.ok:
                 messages.append(Message(seat.name, record.text))
+                said_so_far.add(seat.name)
             else:
                 failed += 1
             transcript.append(record)

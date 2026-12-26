@@ -9,6 +9,9 @@ its GitHub release notes.
 
 ### Added
 
+- The blind first round: `blind_first_round: true` in the moot file has each agent answer the
+  opening before it sees anyone else's turn, in round-robin and the open order. Its turns are marked
+  `blind` in the record and the render, and `check` says the round is blind
 - The judge compared: `scripts/judge_compare.py` runs a moot with its judge and without, a few
   times each, and a grader scores blind how nearly each run's end answers its question.
   `examples/judged` is the moot it was first run on

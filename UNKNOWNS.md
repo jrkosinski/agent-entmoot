@@ -5,6 +5,11 @@ a change answers it.
 
 ## 2026-12-26
 
+- **Whether a blind first round changes where a moot ends.** It's built and tested on stand-ins; no
+  live moot has run with it. `scripts/judge_compare.py` compares a judge with none, not this; a
+  comparison of a blind round with a seen one would take the same shape
+- **The bench doesn't mark a blind turn.** The record and the render do; the page shows the turn as
+  any other
 - **Stop still waits.** The bench now shows who Stop waits for and for how long, and the calls in
   progress still run to the end; a pod's ask can take minutes. Ending them at Stop, by ending the
   pod's or Claude Code's process, wasn't chosen. Driven in headless Chrome on stand-in agents that

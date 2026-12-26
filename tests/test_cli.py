@@ -42,6 +42,23 @@ def test_check_names_the_judge_and_how_often_it_reads(
     assert out == "m: ann; round-robin, pace 0s, at most 6 turns, read by judge every 3 turns\n"
 
 
+def test_check_says_the_first_round_is_blind(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "ann.yaml").write_text(
+        "name: ann\nbackend: scripted\ninstructions: x\noptions: {lines: [x]}\n", encoding="utf-8"
+    )
+    moot = tmp_path / "moot.yaml"
+    moot.write_text(
+        "name: m\nopening: x\nparticipants: [{agent: ann.yaml}]\nstop: {turns: 6}\n"
+        "blind_first_round: true\n",
+        encoding="utf-8",
+    )
+    assert main(["check", str(moot)]) == 0
+    out = capsys.readouterr().out
+    assert out == "m: ann; round-robin, pace 0s, at most 6 turns, the first round blind\n"
+
+
 def test_check_reports_a_moot_that_cannot_run(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

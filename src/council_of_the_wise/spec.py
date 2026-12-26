@@ -68,6 +68,7 @@ MOST_MINUTES = 525_600.0 * 100  # a century: past that, a time limit is no limit
 KNOWN_KEYS = frozenset(
     {"name", "opening", "host", "participants", "order", "pace", "stop", "on_error"}
     | {"failures_in_a_row", "cut_actions_at", "shared", "president", "scribe", "draft", "judge"}
+    | {"blind_first_round"}
 )
 PARTICIPANT_KEYS = frozenset({"agent", "name", "tools"})
 JUDGE_KEYS = frozenset({"agent", "name", "every"})
@@ -129,6 +130,7 @@ class MootSpec:
     scribe: str | None = None  # the seat that keeps the record in the shared folder
     draft: Path | None = None  # the file in the shared folder that holds the current answer
     judge: Judge | None = None  # the agent that reads the moot and steers it back
+    blind_first_round: bool = False  # each seat answers the opening before it sees another's turn
 
     def __post_init__(self) -> None:
         """The counts and the draft checked here too, for a spec built in code."""
@@ -312,6 +314,9 @@ def parse_moot(data: object, *, path: Path | None = None) -> MootSpec:
     judge = _judge(mapping, folder)
     if judge is not None and order == "open":
         raise MootSpecError(JUDGE_OPEN)
+    blind = mapping.get("blind_first_round", False)
+    if not isinstance(blind, bool):
+        raise MootSpecError("'blind_first_round' must be true or false")
     return MootSpec(
         name=_text(mapping, "name", "the moot"),
         opening=_text(mapping, "opening", "the moot"),
@@ -329,6 +334,7 @@ def parse_moot(data: object, *, path: Path | None = None) -> MootSpec:
         scribe=roles["scribe"],
         draft=draft,
         judge=judge,
+        blind_first_round=blind,
     )
 
 

@@ -75,9 +75,10 @@ def _check(path: str, out: str | None) -> int:
         if spec.judge is not None
         else ""
     )
+    blind = ", the first round blind" if spec.blind_first_round else ""
     print(
         f"{spec.name}: {', '.join(names)}; {spec.order}, pace {spec.pace:g}s, "
-        f"at most {spec.stop.turns} turns{judged}{going_on}"
+        f"at most {spec.stop.turns} turns{judged}{blind}{going_on}"
     )
     return 0
 
