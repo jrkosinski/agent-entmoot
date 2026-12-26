@@ -34,8 +34,8 @@ its GitHub release notes.
   Stop was asked, as `since`
 - The README lists the examples by what they need, those that run without a context pod first,
   and the two that need one say so
-- The agent-commons dependency is named `agents-commons`, its name on PyPI since PyPI refused
-  `agentcommons`, and is pinned at the commit that has that name. The import is still
+- The agent-commons dependency is named `agents-commons`, the name it will have on PyPI,
+  which refused `agentcommons`, and is pinned at the commit that has that name. The import is still
   `agent_commons`
 - Renamed from agent-entmoot: the package is `council-of-the-wise`, the module `council_of_the_wise`,
   and the command `council`. A conversation is still a moot, and its file is still `moot.yaml`. The
