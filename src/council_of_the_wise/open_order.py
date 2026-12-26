@@ -53,8 +53,11 @@ from .moot import (
     StopRequested,
     Watcher,
     _record,
+    blind_for,
+    blinding,
     briefed_on_draft,
     out_of_time,
+    spoken,
     stands,
 )
 from .spec import MootSpec
@@ -254,6 +257,8 @@ class _Room:
         self.people = {s.name for s in seats if s.agent.spec.backend == sharing.PERSON}
         self.seats = {s.name: s for s in seats}
         self.chairs = [_Chair(s, self._read_by(s.name)) for s in seats if s.name not in self.people]
+        self.blind_round = blinding(spec, earlier)
+        self.said = spoken(earlier)  # in a blind round, the seats no longer blind
 
     def _read_by(self, name: str) -> int:
         """How much a seat going on from the transcript has read: up to its own last message."""
@@ -331,6 +336,7 @@ class _Room:
         if record.ok and record.text:
             self.messages.append(Message(seat.name, record.text))
             self.turn_of.append(turn)
+            self.said.add(seat.name)
         if not record.ok:
             self.failed += 1
         self.lock.notify_all()
@@ -367,9 +373,10 @@ class _Room:
                     chair.waiting = False
                     if self._stopping():
                         return
-                    seen = list(self.messages)
-                    turns = list(self.turn_of)
-                came_of_it = self._reply(chair, seen, turns)
+                    blind = blind_for(self.blind_round, chair.seat, self.said)
+                    seen = list(self.messages)[: 1 if blind else None]
+                    turns = list(self.turn_of)[: 1 if blind else None]
+                came_of_it = self._reply(chair, seen, turns, blind=blind)
                 if chair.gone or self.ending is not None:
                     return
                 if came_of_it == "failed":
@@ -401,7 +408,7 @@ class _Room:
             ):
                 self.lock.wait(min(left, TICK))
 
-    def _agent(self, seat: Seat, *more: str) -> Agent:
+    def _agent(self, seat: Seat, *more: str, blind: bool = False) -> Agent:
         agent = seat.agent
         job = roles.note(self.spec, seat.name)
         for said in [*([job] if job else []), OPEN_NOTE, *more]:
@@ -409,13 +416,20 @@ class _Room:
         if self.folder is not None and self.folder.is_dir():
             briefing = sharing.briefing(self.folder, self.last, who=False)
             agent = sharing.briefed(agent, briefing)
-        return briefed_on_draft(self.spec, agent)
+        return briefed_on_draft(self.spec, agent, blind=blind)
 
-    def _call(self, seat: Seat, messages: Sequence[Message], *more: str) -> Turn:
-        return self._agent(seat, *more).run(messages, seat.participant.tools)
+    def _call(
+        self, seat: Seat, messages: Sequence[Message], *more: str, blind: bool = False
+    ) -> Turn:
+        return self._agent(seat, *more, blind=blind).run(messages, seat.participant.tools)
 
-    def _reply(self, chair: _Chair, seen: list[Message], turns: list[int]) -> Settled:
-        """Write a reply to what the seat has seen, look again while others post, and settle it."""
+    def _reply(
+        self, chair: _Chair, seen: list[Message], turns: list[int], *, blind: bool = False
+    ) -> Settled:
+        """Write a reply to what the seat has seen, look again while others post, and settle it.
+
+        A blind reply is written on the opening alone and posted as it stands, with no second look.
+        """
         seat = chair.seat
         name = seat.name
         span = tracing.start(self.using, "reply", {"council_of_the_wise.speaker": name})
@@ -423,7 +437,7 @@ class _Room:
             draft = _Draft()
             self._tell_unlocked(name, "writing")
             try:
-                draft.add(self._call(seat, seen), self.spec.cut_actions_at)
+                draft.add(self._call(seat, seen, blind=blind), self.spec.cut_actions_at)
             except StopRequested:  # the reply goes unwritten: the page stops waiting for it
                 self._tell_unlocked(name, "dropped")
                 raise
@@ -434,7 +448,16 @@ class _Room:
                 with self.lock:  # unread still: it tries again after a while
                     if self._stopping():
                         return self._dropped(name, span)
-                    self._post(chair, seat, span, text="", ok=False, error=reason, read=turns[-1])
+                    self._post(
+                        chair,
+                        seat,
+                        span,
+                        text="",
+                        ok=False,
+                        error=reason,
+                        read=turns[-1],
+                        blind=blind,
+                    )
                 return "failed"
             looks = 0
             while True:
@@ -442,9 +465,9 @@ class _Room:
                     if self._stopping():
                         return self._dropped(name, span)
                     came = [m for m in self.messages[len(seen) :] if m.speaker != name]
-                    finished = not came or looks >= MOST_LOOKS or keeps_quiet(draft.text)
+                    finished = not came or looks >= MOST_LOOKS or keeps_quiet(draft.text) or blind
                     if finished or self._finishing():  # finishing: as it stands
-                        return self._settle(chair, span, draft, seen, turns)
+                        return self._settle(chair, span, draft, seen, turns, blind=blind)
                     now_seen, now_turns = list(self.messages), list(self.turn_of)
                 looks += 1
                 span.set_attribute("council_of_the_wise.looks", looks)
@@ -482,11 +505,15 @@ class _Room:
         draft: _Draft,
         seen: list[Message],
         turns: list[int],
+        *,
+        blind: bool = False,
     ) -> Settled:
         """Post the reply, or keep quiet; the caller holds the lock."""
         name = chair.seat.name
         chair.read = len(seen)
         quiet = keeps_quiet(draft.text)
+        if quiet and blind:  # its answer to the opening: from now on it sees the others
+            self.said.add(name)
         if quiet:
             self._tell(name, "quiet")
             if not self._folder_changed():
@@ -507,6 +534,7 @@ class _Room:
             input_tokens=draft.input_tokens,
             output_tokens=draft.output_tokens,
             read=turns[-1],
+            blind=blind,
         )
         return "posted"
 

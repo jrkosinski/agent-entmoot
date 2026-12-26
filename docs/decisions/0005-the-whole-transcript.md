@@ -7,6 +7,9 @@ Decided 2026-12-12, John's call.
 Each turn, the participant whose turn it is gets every message so far, the opening included. No
 window, no summary.
 
+A blind first round (0020) is the one exception: there an agent's turns are on the opening alone
+until it has said something.
+
 ## Why
 
 - The conversations are short for now: ten turns for the first milestone

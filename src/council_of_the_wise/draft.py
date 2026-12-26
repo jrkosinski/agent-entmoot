@@ -27,6 +27,7 @@ _ANSWER = re.compile(rf"^{_MARK}answer[\s*_]*:[\s*_]*(.*?)[\s*_]*$", re.IGNORECA
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")  # all but tab and newline
 _BLOCK = re.compile(r"<(/?draft)", re.IGNORECASE)  # the draft's own tags, inside its text
 
+BLIND = "It isn't shown in the first round, which is blind: answer the opening on your own."
 ASKED = (
     'End your message with two lines: "Draft: agree" or "Draft: disagree", for where you stand on'
     ' the draft as it is now, and "Answer: " with your own answer to the question in one line.'
@@ -71,16 +72,18 @@ def _written(draft: Path) -> bool | None:
         return None
 
 
-def briefing(draft: Path, folder: Path) -> str:
-    """What an agent is told of the draft at the start of its turn."""
+def briefing(draft: Path, folder: Path, *, blind: bool = False) -> str:
+    """What an agent is told of the draft at the start of its turn; a blind turn isn't shown it."""
     lines = [
         f"The draft: {draft}",
         f"It's {name_of(draft, folder)} in the shared folder, and holds this conversation's"
         " current answer. Change it when the conversation moves it on.",
     ]
     written = _written(draft)
-    text = _text(draft, folder) if written else None
-    if written is False:
+    text = _text(draft, folder) if written and not blind else None
+    if blind:
+        lines.append(BLIND)
+    elif written is False:
         lines.append("It hasn't been written yet.")
     elif text is None:
         lines.append("It can't be read from here.")
