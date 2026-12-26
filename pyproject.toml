@@ -1,6 +1,6 @@
 [project]
 name = "council-of-the-wise"
-version = "0.0.1"
+version = "0.1.0"
 description = "Agents in conversation at a set pace, with a transcript of what each said and did."
 readme = "README.md"
 license = "MIT"
@@ -13,7 +13,7 @@ dependencies = [
     "pyyaml>=6.0.3,<7",
 ]
 classifiers = [
-    "Development Status :: 1 - Planning",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
     "Topic :: Software Development :: Libraries",

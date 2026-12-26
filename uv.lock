@@ -503,7 +503,7 @@ wheels = [
 
 [[package]]
 name = "council-of-the-wise"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "agents-commons", extra = ["pod"] },

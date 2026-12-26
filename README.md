@@ -11,8 +11,11 @@ context pod, anything with a backend), who speaks when, how fast, and when it st
 The scheduler turns them, hands each the conversation so far, and writes every turn to a JSONL
 transcript that renders as Markdown.
 
+The examples are in the repo and don't come with the package:
+
 ```sh
 pip install council-of-the-wise
+git clone https://github.com/jrkosinski/council-of-the-wise && cd council-of-the-wise
 council run examples/hello/moot.yaml
 council render examples/hello/hello.jsonl
 ```
