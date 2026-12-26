@@ -496,8 +496,8 @@ updates weekly, and security fixes as soon as they're published.
 Main takes changes only through pull requests, and a pull request merges only once the checks
 pass; `docs/decisions/0017` says how.
 
-agent-commons isn't on PyPI yet, where its name will be `agents-commons`; `pyproject.toml` pins it
-to a commit of its repo, and the pin becomes a version once it's published.
+agent-commons comes from PyPI, where its name is `agents-commons`; `pyproject.toml` holds it to one
+minor version.
 
 `CONTRIBUTING.md` says how a change gets in, and which rules the checks hold it to.
 
