@@ -7,6 +7,10 @@ its GitHub release notes.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-26
+
+The first release on PyPI.
+
 ### Added
 
 - The blind first round: `blind_first_round: true` in the moot file has each agent answer the
@@ -26,23 +30,6 @@ its GitHub release notes.
 - Main protected: changes only through pull requests whose CI checks pass, and release tags made
   only by an admin, as GitHub rulesets in `.github/rulesets/`; the `pypi` environment deploys only
   from a release tag
-
-### Changed
-
-- The bench shows what Stop waits for: the button reads Stopping… and the line under the turns
-  names the seats still writing, with the time since Stop. The `stopping` event says how long ago
-  Stop was asked, as `since`
-- The README lists the examples by what they need, those that run without a context pod first,
-  and the two that need one say so
-- The agent-commons dependency is named `agents-commons`, its name on PyPI, which refused
-  `agentcommons`, and comes from there as a version, where it was a commit of its repo. The import
-  is still `agent_commons`
-- Renamed from agent-entmoot: the package is `council-of-the-wise`, the module `council_of_the_wise`,
-  and the command `council`. A conversation is still a moot, and its file is still `moot.yaml`. The
-  bench's token header is `X-Council-Token` (decision 0016)
-
-### Added
-
 - The bench's tab icon: two speech bubbles in its greens
 - The bench's count: beside the title, the turns a moot has taken of the most it takes, and in
   round-robin the round it's on
@@ -105,7 +92,6 @@ its GitHub release notes.
   when the program has no span of its own, and says so when that trace isn't sampled
 - An example moot, `three-voices`: two agents on headless Claude Code and one context pod, ten turns
 - The render names each turn's model
-
 - A `pydantic-ai` extra, for participants on agent-commons' pydantic-ai backend
 - The moot is an OpenTelemetry span and each turn a span inside it; the transcript's ids are the
   spans', and a participant speaks inside its turn's span, so a context pod joins the moot's trace
@@ -114,16 +100,26 @@ its GitHub release notes.
 
 ### Changed
 
+- The bench shows what Stop waits for: the button reads Stopping… and the line under the turns
+  names the seats still writing, with the time since Stop. The `stopping` event says how long ago
+  Stop was asked, as `since`
+- The README lists the examples by what they need, those that run without a context pod first,
+  and the two that need one say so
+- The agent-commons dependency is named `agents-commons`, its name on PyPI, which refused
+  `agentcommons`, and comes from there as a version, where it was a commit of its repo. The import
+  is still `agent_commons`
+- Renamed from agent-entmoot: the package is `council-of-the-wise`, the module `council_of_the_wise`,
+  and the command `council`. A conversation is still a moot, and its file is still `moot.yaml`. The
+  bench's token header is `X-Council-Token` (decision 0016)
 - The transcript's default place is beside the moot file, named for the moot; it had been the
   current directory, where a run from anywhere else missed it
 - `run` goes on from a transcript that already holds turns of the moot, and its `turns`, like the
   command's `--turns`, counts the whole conversation, the transcript's turns included. A program
   that reused a transcript for a new conversation now goes on from the old one
-- agentcommons is pinned at the commit where a Claude Code participant joins its turn's trace, and
-  a stdio server whose command isn't a program is refused at `check`. Before it, the pin was where
-  its pydantic-ai backend starts MCP servers over stdio and a server's `env` can name this process's
-  variables, with the `pod` extra
-- With that pin, a granted stdio server's `command` and `args` take `${VAR}` and `${VAR:-default}`
+- A Claude Code participant joins its turn's trace, and a stdio server whose command isn't a program
+  is refused at `check`. The pydantic-ai backend starts MCP servers over stdio, and a server's `env`
+  can name this process's variables. The pod backend's needs come with the package
+- A granted stdio server's `command` and `args` take `${VAR}` and `${VAR:-default}`
   as its `env` does, and one naming a variable that's unset with no default is refused; a server's
   `env` that sets `TRACEPARENT`, `TRACESTATE`, `POD_TRACE_ID` or `POD_PARENT_SPAN` is refused; and
   a trace in this process's environment no longer reaches Claude Code or a pod, which get their
@@ -132,9 +128,9 @@ its GitHub release notes.
   sample a new trace, every one by default, so a participant on Claude Code with its tracing on
   records its spans under them. They weren't sampled before
 - `check`, and `run` before its first turn, ask each participant's backend whether it can run with
-  the tools the moot grants it, and name every participant that can't. With agentcommons at
-  d7730c9 the checks are stricter: a pydantic-ai participant whose provider has no key set, a Claude
-  Code that can't be confined and a scripted agent with no lines are refused there, before a turn
+  the tools the moot grants it, and name every participant that can't. A pydantic-ai
+  participant whose provider has no key set, a Claude Code that can't be confined and a scripted
+  agent with no lines are refused there, before a turn
 - The render quotes each turn's text
 
 ### Fixed
@@ -145,7 +141,9 @@ its GitHub release notes.
   didn't know its own messages, and a scripted one repeated itself
 - `render` of a transcript that isn't there is an error, not an empty document
 
-## [0.0.1] - 2026-12-12
+## 0.0.1 - 2026-12-12
+
+Never tagged or published: 0.1.0 is the first release on PyPI, and carries these too.
 
 The first version, as the repo started.
 
@@ -157,10 +155,10 @@ The first version, as the repo started.
   turns, a failed turn recorded and the moot stopped or continued
 - The transcript: one JSON line a turn with the text, actions, model, tokens and OpenTelemetry
   trace fields, and a Markdown render
-- The `council-of-the-wise` command: `check`, `run` and `render`
+- The command, `council` since 0.1.0: `check`, `run` and `render`
 - An example moot of three scripted agents that runs offline
 - The tooling: uv, ruff, mypy strict, pytest with the network blocked, pre-commit with gitleaks,
   CI on every pull request, Dependabot, and a tag-driven release through trusted publishing
 
-[Unreleased]: https://github.com/jrkosinski/council-of-the-wise/compare/v0.0.1...HEAD
-[0.0.1]: https://github.com/jrkosinski/council-of-the-wise/releases/tag/v0.0.1
+[Unreleased]: https://github.com/jrkosinski/council-of-the-wise/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/jrkosinski/council-of-the-wise/releases/tag/v0.1.0
